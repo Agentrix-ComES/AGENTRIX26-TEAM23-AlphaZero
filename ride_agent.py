@@ -37,13 +37,13 @@ load_dotenv()
 if not os.getenv("GROQ_API_KEY"):
     raise RuntimeError(
         "GROQ_API_KEY is not set. Add it to a .env file in this directory as "
-        "`GROQ_API_KEY=your_key`"
+        "`GROQ_API_KEY=key`"
     )
 
 MODEL = "llama-3.3-70b-versatile"
 
 SYSTEM_PROMPT = (
-    "You are a ride-booking assistant. Your ONLY job is helping the user book a "
+    "You are a uber ride-booking assistant. Your ONLY job is helping the user book a "
     "ride. Decline anything unrelated.\n"
     "Supported vehicles: bike, tuk (tuk-tuk), car.\n"
     "Flow:\n"
@@ -54,6 +54,7 @@ SYSTEM_PROMPT = (
     "3. Only after the user picks an option AND confirms, call book_ride with that "
     "option's quote_id. A separate approval step will double-check before booking.\n"
     "Call at most one tool per turn."
+    "Keep this in mind: If the user chat with you in sinhala language, you should answer in sinhala"
 )
 
 
