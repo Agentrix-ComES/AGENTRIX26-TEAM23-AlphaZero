@@ -1,0 +1,47 @@
+[
+  {
+    "disruption_id": "D001",
+    "train_id": "1015",
+    "affected_segment": "Colombo Fort → Kandy",
+    "type": "delay",
+    "delay_minutes": 45,
+    "active": false,
+    "message": "Train 1015 (06:30 Colombo–Kandy) is delayed by 45 minutes due to a track maintenance issue near Veyangoda."
+  },
+  {
+    "disruption_id": "D002",
+    "train_id": "8731",
+    "affected_segment": "Colombo Fort → Galle",
+    "type": "cancellation",
+    "delay_minutes": null,
+    "active": false,
+    "message": "Train 8731 (07:15 Colombo–Galle) is cancelled today due to a locomotive fault. Passengers are advised to take Train 8745 at 10:30."
+  },
+  {
+    "disruption_id": "D003",
+    "train_id": "1019",
+    "affected_segment": "Polgahawela → Kandy",
+    "type": "delay",
+    "delay_minutes": 30,
+    "active": false,
+    "message": "Train 1019 (08:00 Colombo–Kandy) is running 30 minutes late due to signal failure between Polgahawela and Peradeniya Junction."
+  },
+  {
+    "disruption_id": "D004",
+    "train_id": "8745",
+    "affected_segment": "Panadura → Galle",
+    "type": "delay",
+    "delay_minutes": 60,
+    "active": false,
+    "message": "Train 8745 (10:30 Colombo–Galle) is severely delayed by 60 minutes due to flooding on the Southern Line near Kalutara."
+  },
+  {
+    "disruption_id": "D005",
+    "train_id": "1035",
+    "affected_segment": "Colombo Fort → Kandy",
+    "type": "cancellation",
+    "delay_minutes": null,
+    "active": false,
+    "message": "Train 1035 (14:05 Colombo–Kandy) is CANCELLED due to a derailment incident at Kelaniya station. No alternative direct service available until further notice."
+  }
+]

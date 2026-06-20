@@ -1,0 +1,177 @@
+"""
+Member 2 — LangGraph StateGraph construction.
+
+Graph topology:
+  [START]
+     │
+  planner ──(error/no route)──► responder ──► [END]
+     │
+  monitor
+     │
+  ┌──┴─────────────────────────────┐
+  │ disruption_status == CLEAR     │ disruption_status != CLEAR
+  ▼                                ▼
+responder                       replanner
+  │                                │
+[END]                          (loop back to monitor,
+                                max MAX_REPLAN_ATTEMPTS)
+                                   │
+                                (cap reached)
+                                   ▼
+                               responder ──► [END]
+
+Public API:
+  run_commute_agent(user_query: str) → AgentState
+"""
+
+from __future__ import annotations
+
+from langgraph.graph import END, START, StateGraph
+
+from commute_agent.core.config import get_settings
+from commute_agent.core.logging import get_logger, setup_logging
+from commute_agent.domain.enums import DisruptionLevel
+from commute_agent.graph.nodes.monitor import monitor_node
+from commute_agent.graph.nodes.planner import planner_node
+from commute_agent.graph.nodes.replanner import replanner_node
+from commute_agent.graph.nodes.responder import responder_node
+from commute_agent.graph.state import AgentState
+
+logger = get_logger(__name__)
+
+
+def _route_after_planner(state: AgentState) -> str:
+    """If planner hit an unrecoverable error, skip to responder."""
+    if state.get("error") and not state.get("candidate_route"):
+        return "responder"
+    return "monitor"
+
+
+def _route_after_monitor(state: AgentState) -> str:
+    """
+    Conditional edge: clear → responder, disrupted → replanner (if cap not hit).
+
+    The cap is checked HERE (not only in replanner_node) to guarantee the graph
+    always terminates — be ready to explain this double-guard in the Technical Defense.
+    """
+    settings = get_settings()
+    disruption = state.get("disruption_status", {})
+    level = disruption.get("level", DisruptionLevel.CLEAR) if disruption else DisruptionLevel.CLEAR
+
+    if level == DisruptionLevel.CLEAR:
+        return "responder"
+
+    replan_attempts = state.get("replan_attempts", 0)
+    if replan_attempts >= settings.max_replan_attempts:
+        logger.warning(
+            "Max replan attempts (%d) reached — routing to responder.",
+            settings.max_replan_attempts,
+        )
+        return "responder"
+
+    return "replanner"
+
+
+def _route_after_replanner(state: AgentState) -> str:
+    """After replanning, always loop back to monitor to check the new route."""
+    return "monitor"
+
+
+def build_graph() -> StateGraph:
+    """Construct and compile the LangGraph StateGraph."""
+    graph = StateGraph(AgentState)
+
+    # Register nodes
+    graph.add_node("planner", planner_node)
+    graph.add_node("monitor", monitor_node)
+    graph.add_node("replanner", replanner_node)
+    graph.add_node("responder", responder_node)
+
+    # Entry point
+    graph.add_edge(START, "planner")
+
+    # Planner → conditional (error short-circuit or normal flow)
+    graph.add_conditional_edges(
+        "planner",
+        _route_after_planner,
+        {"monitor": "monitor", "responder": "responder"},
+    )
+
+    # Monitor → conditional (clear or disrupted)
+    graph.add_conditional_edges(
+        "monitor",
+        _route_after_monitor,
+        {"responder": "responder", "replanner": "replanner"},
+    )
+
+    # Replanner → back to Monitor (loop, bounded by cap in _route_after_monitor)
+    graph.add_conditional_edges(
+        "replanner",
+        _route_after_replanner,
+        {"monitor": "monitor"},
+    )
+
+    # Responder → END
+    graph.add_edge("responder", END)
+
+    return graph.compile()
+
+
+# Compiled graph singleton (lazy — only built when first needed)
+_graph = None
+
+
+def _get_graph():
+    global _graph
+    if _graph is None:
+        _graph = build_graph()
+    return _graph
+
+
+def run_commute_agent(user_query: str) -> AgentState:
+    """
+    Single public entry point — called by the UI (Member 4) and the API layer.
+
+    Args:
+        user_query: Raw text from the commuter in any supported language.
+
+    Returns:
+        Populated AgentState with final_response_native, final_response_en, and trace.
+    """
+    logger.info("run_commute_agent: query=%r", user_query[:80])
+
+    initial_state: AgentState = {
+        "user_query": user_query,
+        "trace": [],
+        "replan_attempts": 0,
+        "candidate_route": None,
+        "disruption_status": None,
+        "alternative_route": None,
+        "language": "en",
+        "origin": None,
+        "destination": None,
+        "requested_time": None,
+        "final_response_native": "",
+        "final_response_en": "",
+        "error": None,
+    }
+
+    graph = _get_graph()
+    result: AgentState = graph.invoke(initial_state)
+
+    logger.info("Agent finished. Trace: %s", result.get("trace", []))
+    return result
+
+
+def main() -> None:
+    """Quick CLI smoke-test."""
+    setup_logging()
+    result = run_commute_agent("What time is the morning train from Colombo to Kandy?")
+    print("\n=== Agent Result ===")
+    print("Native :", result.get("final_response_native"))
+    print("English:", result.get("final_response_en"))
+    print("Trace  :", result.get("trace"))
+
+
+if __name__ == "__main__":
+    main()
