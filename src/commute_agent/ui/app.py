@@ -1,5 +1,5 @@
 """
-Streamlit conversational chat UI for the Lanka Commute Agent.
+Streamlit conversational chat UI for CommuteAI.
 
 Maintains short-term memory in st.session_state:
   messages              -- full chat history for display
@@ -26,7 +26,7 @@ setup_logging()
 
 # ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Lanka Commute Agent",
+    page_title="CommuteAI",
     page_icon="🚂",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -67,7 +67,7 @@ _ASK_ARRIVAL = {
     "ta": "**வருவதற்கான காலக்கெடு** உண்டா? (எ.கா: '10:00 மணிக்கு முன்') — 'no' என்று சொன்னால் தவிர்க்கலாம்.",
 }
 _WELCOME = (
-    "Welcome! I'm your **Lanka Commute Assistant** 🚂\n\n"
+    "Welcome! I'm **CommuteAI** 🚂\n\n"
     "I can help you plan train and bus journeys across Sri Lanka — "
     "ask me in **English**, **Sinhala (සිංහල)**, or **Tamil (தமிழ்)**.\n\n"
     "Where would you like to travel today?"
@@ -192,10 +192,15 @@ def _render_plan_components(state: dict) -> None:
     if uber_last_mile:
         _render_uber_card(uber_last_mile, "Last-mile ride to your destination:")
 
-    # TTS audio player
+    # TTS audio — show a button; clicking it reveals the player with autoplay
     tts_audio: bytes | None = state.get("tts_audio")
     if tts_audio:
-        st.audio(tts_audio, format="audio/mp3")
+        audio_key = int.from_bytes(tts_audio[:8], "big")
+        play_key = f"tts_play_{audio_key}"
+        if st.button("🔊 Read aloud", key=f"tts_btn_{audio_key}"):
+            st.session_state[play_key] = True
+        if st.session_state.get(play_key):
+            st.audio(tts_audio, format="audio/mp3", autoplay=True)
 
     if state.get("trace"):
         render_agent_trace(state["trace"])
@@ -207,8 +212,8 @@ def _render_plan_components(state: dict) -> None:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.title("🚂 Lanka Commute")
-    st.caption("AGENTRIX 2026 · Team 23 · AlphaZero")
+    st.title("🚂 CommuteAI")
+    st.caption("CommuteAI · AGENTRIX 2026 · Team 23 · AlphaZero")
     st.divider()
 
     intent_now = st.session_state.current_intent
@@ -258,7 +263,7 @@ with st.sidebar:
 
 
 # ── Main chat area ─────────────────────────────────────────────────────────────
-st.title("🚂 Lanka Commute Assistant")
+st.title("🚂 CommuteAI")
 st.caption("Ask about trains and buses across Sri Lanka — in English, Sinhala, or Tamil.")
 
 if not st.session_state.messages:

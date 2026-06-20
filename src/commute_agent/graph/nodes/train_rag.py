@@ -38,7 +38,7 @@ _stations_list: Optional[list[str]] = None
 
 _SCRAPE_BASE = "https://trainschedule.lk/schedule/abucnia/{src}-to-{dst}-train-timetable"
 _REQUEST_TIMEOUT = 10
-_HEADERS = {"User-Agent": "Mozilla/5.0 (Lanka Commute Agent; educational use)"}
+_HEADERS = {"User-Agent": "Mozilla/5.0 (CommuteAI; educational use)"}
 
 
 def _load_stations() -> list[str]:
