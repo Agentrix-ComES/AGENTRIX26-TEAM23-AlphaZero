@@ -20,11 +20,8 @@ env/
 .env.local
 .env.*.local
 
-# Vector store (large binary — regenerate with ingest script)
-data/chroma_db/
-
-# Raw PDFs (may be large — add selectively if small)
-data/raw/*.pdf
+# Vector store
+data/
 
 # IDE
 .vscode/
