@@ -22,7 +22,7 @@ env/
 .env.*.local
 
 # Vector store
-data/
+data/processed/
 
 # IDE
 .vscode/
