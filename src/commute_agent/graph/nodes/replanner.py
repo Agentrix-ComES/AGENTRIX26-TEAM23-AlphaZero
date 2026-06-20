@@ -11,11 +11,9 @@ conditional routing logic in builder.py — defence in depth.
 from __future__ import annotations
 
 from commute_agent.core.config import get_settings
-from commute_agent.core.exceptions import RouteNotFoundError
 from commute_agent.core.logging import get_logger
 from commute_agent.domain.models import RouteOption
 from commute_agent.graph.state import AgentState
-from commute_agent.tools.route_tool import get_routes
 
 logger = get_logger(__name__)
 
@@ -24,13 +22,14 @@ NODE_NAME = "replanner"
 
 def replanner_node(state: AgentState) -> AgentState:
     """
-    Find an alternative route that avoids the disrupted train.
+    Find an alternative route by picking the next non-disrupted candidate from
+    the Google Maps results already stored in candidate_routes.
 
     Strategy:
-      1. Re-query the route tool, explicitly excluding the disrupted train_id.
-      2. Increment replan_attempts.
-      3. Store the best alternative in alternative_route.
-      4. If no alternative exists, store None — the Responder will handle it gracefully.
+      1. Determine which route_id is currently disrupted.
+      2. Filter it out of candidate_routes.
+      3. Return the next available option as alternative_route.
+      4. If nothing remains, store None — the Responder handles it gracefully.
     """
     trace = list(state.get("trace", []))
     trace.append(NODE_NAME)
@@ -43,34 +42,23 @@ def replanner_node(state: AgentState) -> AgentState:
         NODE_NAME, replan_attempts, settings.max_replan_attempts,
     )
 
-    disrupted_train_id = None
-    candidate = state.get("candidate_route") or state.get("alternative_route")
-    if candidate:
-        disrupted_train_id = candidate.get("train_id")
+    # Collect all route_ids already tried (candidate + any prior alternatives)
+    tried_ids: set[str] = set()
+    for key in ("candidate_route", "alternative_route"):
+        r = state.get(key)
+        if r and r.get("route_id"):
+            tried_ids.add(r["route_id"])
 
-    # TODO(Member 2 / Member 1): Enhance get_routes() to accept an `exclude_ids`
-    #   parameter so the replanner can explicitly skip the disrupted train.
-    #   For now, we retrieve all matching routes and filter client-side.
-
-    try:
-        routes = get_routes(
-            query_text=state.get("user_query", ""),
-            origin=state.get("origin"),
-            destination=state.get("destination"),
-            time=state.get("requested_time"),
-        )
-        alternatives = [r for r in routes if r.train_id != disrupted_train_id]
-    except RouteNotFoundError:
-        alternatives = []
+    candidate_routes: list[dict] = state.get("candidate_routes") or []
+    remaining = [r for r in candidate_routes if r.get("route_id") not in tried_ids]
 
     alternative_dict = None
-    if alternatives:
-        alternative_dict = alternatives[0].model_dump()
-        logger.info(
-            "[%s] Alternative found: train_id=%r", NODE_NAME, alternatives[0].train_id
-        )
+    if remaining:
+        best = remaining[0]
+        alternative_dict = best
+        logger.info("[%s] Alternative found: route_id=%r mode=%r", NODE_NAME, best.get("route_id"), best.get("transit_mode"))
     else:
-        logger.warning("[%s] No alternative route found.", NODE_NAME)
+        logger.warning("[%s] No alternative route found in candidate_routes.", NODE_NAME)
 
     return {
         **state,

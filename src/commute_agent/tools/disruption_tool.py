@@ -38,12 +38,12 @@ def check_disruption(route: RouteOption) -> DisruptionStatus:
     If the disruption feed fails after retries, returns CLEAR with a warning
     so the agent continues rather than blocking the commuter.
     """
-    key = cache.make_key("disruption", route.train_id)
+    key = cache.make_key("disruption", route.route_id)
     cached = cache.get(key)
     if cached is not None:
         return cached
 
-    logger.info("Checking disruption for train_id=%r", route.train_id)
+    logger.info("Checking disruption for route_id=%r", route.route_id)
 
     try:
         status = _check(route)

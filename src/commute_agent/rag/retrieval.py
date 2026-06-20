@@ -99,25 +99,31 @@ def check_disruption(route: RouteOption) -> DisruptionStatus:
     Check whether a given route is currently disrupted.
 
     Reads from disruptions.json (simulating a live feed).
+    Matches by checking whether the route's origin or destination appears in
+    the disruption's affected_segment — works for both timetable and Google Maps routes.
     Raises DisruptionCheckError on read/parse failure.
     """
-    logger.debug("check_disruption: train_id=%r", route.train_id)
+    logger.debug("check_disruption: route_id=%r", route.route_id)
 
     try:
         disruptions = _load_active_disruptions()
     except Exception as exc:
         raise DisruptionCheckError(f"Failed to load disruption feed: {exc}") from exc
 
+    route_origin = route.origin.lower()
+    route_dest = route.destination.lower()
+
     for d in disruptions:
-        if d.train_id == route.train_id and d.active:
+        if not d.active:
+            continue
+        segment = d.affected_segment.lower()
+        if route_origin in segment or route_dest in segment:
             level = (
                 DisruptionLevel.CANCELLED
                 if d.type.value == "cancellation"
                 else DisruptionLevel.DELAYED
             )
-            logger.info(
-                "Disruption found for train %s: %s", route.train_id, level
-            )
+            logger.info("Disruption found for route %s: %s", route.route_id, level)
             return DisruptionStatus(level=level, disruption=d)
 
     return DisruptionStatus(level=DisruptionLevel.CLEAR)

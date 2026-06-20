@@ -11,28 +11,29 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from commute_agent.domain.enums import DisruptionLevel, DisruptionType, Language
+from commute_agent.domain.enums import DisruptionLevel, DisruptionType, Language, TransitMode
 
 
 class RouteOption(BaseModel):
-    """A single schedulable train journey."""
+    """A single schedulable transit journey (train or bus)."""
 
-    train_id: str
+    route_id: str
     line: str
-    stations: list[str]
-    departure_times: list[str] = Field(description="HH:MM per station, index-aligned with stations")
-    arrival_times: list[str] = Field(description="HH:MM per station, index-aligned with stations")
+    stops: list[str]
+    departure_times: list[str] = Field(description="HH:MM per stop, index-aligned with stops")
+    arrival_times: list[str] = Field(description="HH:MM per stop, index-aligned with stops")
     days_of_operation: list[str]
-    train_type: str = ""
+    transit_mode: TransitMode = TransitMode.TRAIN
+    vehicle_type: str = ""
     description: str = ""
 
     @property
     def origin(self) -> str:
-        return self.stations[0]
+        return self.stops[0]
 
     @property
     def destination(self) -> str:
-        return self.stations[-1]
+        return self.stops[-1]
 
     @property
     def departure_time(self) -> str:
