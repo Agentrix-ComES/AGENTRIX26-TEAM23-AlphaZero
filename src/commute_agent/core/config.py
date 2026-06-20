@@ -21,12 +21,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Google / Gemini
-    google_api_key: str = Field(..., description="Google API key for Gemini")
+    # Google / Gemini (kept for reference but not used when groq_api_key is set)
+    google_api_key: str = Field(default="", description="Google API key for Gemini")
     google_maps_api_key: str = Field("", description="Google Maps API key; falls back to google_api_key if empty")
-    gemini_model: str = "gemini-1.5-flash"
+    gemini_model: str = "gemini-2.0-flash"
     gemini_temperature: float = 0.1
     gemini_max_tokens: int = 1024
+
+    # Groq (free tier, no billing required — console.groq.com)
+    groq_api_key: str = Field(default="", description="Groq API key")
+    groq_model: str = "llama-3.3-70b-versatile"
 
     # App
     app_env: str = "development"
