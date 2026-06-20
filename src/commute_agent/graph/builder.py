@@ -163,6 +163,47 @@ def run_commute_agent(user_query: str) -> AgentState:
     return result
 
 
+def run_commute_agent_from_intent(intent: dict) -> AgentState:
+    """
+    Run the planning graph with a pre-parsed intent (conversational mode).
+
+    The planner node detects that origin + destination are already set and
+    skips the NLU parse step, going straight to Google Maps route discovery.
+
+    Args:
+        intent: dict with keys: origin, destination, requested_time,
+                preferred_mode, language (all optional except origin/destination).
+    """
+    logger.info(
+        "run_commute_agent_from_intent: %r → %r",
+        intent.get("origin"), intent.get("destination"),
+    )
+
+    initial_state: AgentState = {
+        "user_query": f"{intent.get('origin', '')} to {intent.get('destination', '')}",
+        "language": intent.get("language", "en"),
+        "origin": intent.get("origin"),
+        "destination": intent.get("destination"),
+        "requested_time": intent.get("requested_time"),
+        "preferred_mode": intent.get("preferred_mode"),
+        "trace": [],
+        "replan_attempts": 0,
+        "candidate_routes": [],
+        "candidate_route": None,
+        "disruption_status": None,
+        "alternative_route": None,
+        "final_response_native": "",
+        "final_response_en": "",
+        "error": None,
+    }
+
+    graph = _get_graph()
+    result: AgentState = graph.invoke(initial_state)
+
+    logger.info("Agent finished. Trace: %s", result.get("trace", []))
+    return result
+
+
 def main() -> None:
     """Quick CLI smoke-test."""
     setup_logging()

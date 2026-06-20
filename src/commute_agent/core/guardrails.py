@@ -22,7 +22,7 @@ _OFF_TOPIC_PATTERNS = [
     r"\b(weather|stock|price|cricket|football|politics|recipe)\b",
 ]
 
-_REQUIRED_PARSED_KEYS = {"language", "origin", "destination", "requested_time", "raw_intent"}
+_REQUIRED_PARSED_KEYS = {"language", "origin", "destination", "requested_time", "preferred_mode", "raw_intent"}
 _REQUIRED_RESPONSE_KEYS = {"final_response_native", "final_response_en"}
 
 

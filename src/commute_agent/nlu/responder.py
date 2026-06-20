@@ -11,6 +11,8 @@ Produces distinct templates for clear vs disrupted routes.
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from typing import Optional
 
 from langchain_groq import ChatGroq
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
@@ -23,8 +25,9 @@ from commute_agent.domain.enums import DisruptionLevel, Language
 
 logger = get_logger(__name__)
 
+
 def _invoke_llm(prompt: str) -> dict:
-    """Call Gemini with `prompt`, parse the JSON response, return the dict."""
+    """Call Groq with `prompt`, parse the JSON response, return the dict."""
     settings = get_settings()
     llm = ChatGroq(
         model=settings.groq_model,
@@ -33,7 +36,6 @@ def _invoke_llm(prompt: str) -> dict:
     )
     raw_text: str = llm.invoke(prompt).content
 
-    # Strip markdown code fences Gemini sometimes adds
     stripped = raw_text.strip()
     if stripped.startswith("```"):
         stripped = stripped.split("\n", 1)[-1]
@@ -44,6 +46,41 @@ def _invoke_llm(prompt: str) -> dict:
         return json.loads(raw_text)
     except json.JSONDecodeError as exc:
         raise NLUParseError(f"LLM returned invalid JSON: {raw_text[:200]}") from exc
+
+
+def _calc_duration(dep: str, arr: str) -> str:
+    """Return a human-readable duration string from two HH:MM strings."""
+    try:
+        d = datetime.strptime(dep, "%H:%M")
+        a = datetime.strptime(arr, "%H:%M")
+        minutes = int((a - d).total_seconds() // 60)
+        if minutes < 0:
+            minutes += 24 * 60  # overnight journey
+        hrs, mins = divmod(minutes, 60)
+        if hrs and mins:
+            return f"{hrs}h {mins}min"
+        if hrs:
+            return f"{hrs}h"
+        return f"{mins}min"
+    except Exception:
+        return "unknown"
+
+
+def _journey_type(route: dict) -> str:
+    description = route.get("description", "")
+    if "\nStep" in description or "leg journey" in description:
+        return "multi-leg journey (transfer required)"
+    mode = route.get("transit_mode", "")
+    vehicle = route.get("vehicle_type", "").replace("_", " ").title()
+    return f"direct {mode} service ({vehicle})" if vehicle else f"direct {mode} service"
+
+
+def _preferred_mode_note(preferred_mode: Optional[str]) -> str:
+    if preferred_mode == "train":
+        return "a train journey (user specifically requested train)"
+    if preferred_mode == "bus":
+        return "a bus journey (user specifically requested bus)"
+    return "the fastest available transit option"
 
 
 # Fallback clarification messages — used when LLM parsing fails
@@ -87,14 +124,25 @@ def _generate_clear_response(state: dict, language: str) -> dict:
     if not route:
         return _clarification_response(language)
 
+    stops: list[str] = route.get("stops", [])
+    departure_times: list[str] = route.get("departure_times", [])
+    arrival_times: list[str] = route.get("arrival_times", [])
+    dep = departure_times[0] if departure_times else ""
+    arr = arrival_times[-1] if arrival_times else ""
+
     prompt_template: str = settings.prompts_config["respond_clear"]
     prompt = prompt_template.format(
         language=language,
-        train_id=route.get("train_id", ""),
-        origin=route.get("origin", state.get("origin", "")),
-        departure_time=route.get("departure_time", ""),
-        destination=route.get("destination", state.get("destination", "")),
-        arrival_time=route.get("arrival_time", ""),
+        preferred_mode_note=_preferred_mode_note(state.get("preferred_mode")),
+        train_id=route.get("line") or route.get("route_id", ""),
+        origin=stops[0] if stops else state.get("origin", ""),
+        departure_time=dep,
+        destination=stops[-1] if stops else state.get("destination", ""),
+        arrival_time=arr,
+        duration=_calc_duration(dep, arr) if dep and arr else "unknown",
+        journey_type=_journey_type(route),
+        description=route.get("description", ""),
+        stops=", ".join(stops) if stops else "",
     )
 
     logger.debug("Generating clear-route response in language=%r", language)
@@ -117,18 +165,26 @@ def _generate_disrupted_response(state: dict, language: str) -> dict:
     original = state.get("candidate_route", {})
     alternative = state.get("alternative_route", {})
 
+    orig_dep_times: list[str] = original.get("departure_times", [])
+    alt_dep_times: list[str] = alternative.get("departure_times", [])
+    alt_arr_times: list[str] = alternative.get("arrival_times", [])
+    alt_dep = alt_dep_times[0] if alt_dep_times else ""
+    alt_arr = alt_arr_times[-1] if alt_arr_times else ""
+
     prompt_template: str = settings.prompts_config["respond_disrupted"]
     prompt = prompt_template.format(
         language=language,
         disruption_type=disruption.get("type", "delay"),
         delay_minutes=disruption.get("delay_minutes", "unknown"),
-        original_train_id=original.get("train_id", ""),
+        original_train_id=original.get("line") or original.get("route_id", ""),
         origin=state.get("origin", ""),
-        original_departure=original.get("departure_time", ""),
-        alt_train_id=alternative.get("train_id", ""),
-        alt_departure=alternative.get("departure_time", ""),
+        original_departure=orig_dep_times[0] if orig_dep_times else "",
+        alt_train_id=alternative.get("line") or alternative.get("route_id", ""),
+        alt_departure=alt_dep,
         destination=state.get("destination", ""),
-        alt_arrival=alternative.get("arrival_time", ""),
+        alt_arrival=alt_arr,
+        alt_duration=_calc_duration(alt_dep, alt_arr) if alt_dep and alt_arr else "unknown",
+        alt_description=alternative.get("description", ""),
     )
 
     logger.debug("Generating disrupted-route response in language=%r", language)

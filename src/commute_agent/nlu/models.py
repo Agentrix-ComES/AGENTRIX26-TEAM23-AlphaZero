@@ -16,6 +16,7 @@ class ParsedIntent(BaseModel):
     origin: Optional[str] = None
     destination: Optional[str] = None
     requested_time: Optional[str] = None  # HH:MM 24h, or None
+    preferred_mode: Optional[str] = None  # "train" | "bus" | None (any)
     raw_intent: str = ""
 
     @field_validator("requested_time", mode="before")
@@ -32,3 +33,10 @@ class ParsedIntent(BaseModel):
         if v in (None, "null", ""):
             return None
         return v.strip().title()
+
+    @field_validator("preferred_mode", mode="before")
+    @classmethod
+    def normalise_mode(cls, v: Optional[str]) -> Optional[str]:
+        if v in (None, "null", "", "any"):
+            return None
+        return v.lower().strip()
