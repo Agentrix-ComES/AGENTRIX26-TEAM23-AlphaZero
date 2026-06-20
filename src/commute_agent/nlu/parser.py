@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 
+from langchain_groq import ChatGroq
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 from commute_agent.core.config import get_settings
@@ -58,32 +59,22 @@ def _call_llm_with_retry(query: str) -> dict:
     prompt_template: str = settings.prompts_config["parse_query"]
     prompt = prompt_template.format(user_query=query)
 
-    # TODO(Member 3): Replace this stub with a real Gemini call.
-    #   Recommended approach:
-    #     from langchain_google_genai import ChatGoogleGenerativeAI
-    #     llm = ChatGoogleGenerativeAI(
-    #         model=settings.gemini_model,
-    #         temperature=settings.gemini_temperature,
-    #         google_api_key=settings.google_api_key,
-    #     )
-    #     response = llm.invoke(prompt)
-    #     raw_text = response.content
-    #   Then parse raw_text as JSON below.
-    #
-    #   Use response_mime_type="application/json" or structured outputs if
-    #   the Gemini SDK version supports it, to reduce parse failures.
-
     logger.debug("Calling Gemini for NLU parse (query=%r)", query[:60])
 
-    # ── STUB — remove once real LLM call is wired ─────────────────────────────
-    raw_text = """{
-      "language": "en",
-      "origin": null,
-      "destination": null,
-      "requested_time": null,
-      "raw_intent": "STUB — real Gemini call not yet implemented"
-    }"""
-    # ── END STUB ───────────────────────────────────────────────────────────────
+    llm = ChatGroq(
+        model=settings.groq_model,
+        temperature=settings.gemini_temperature,
+        groq_api_key=settings.groq_api_key,
+    )
+    response = llm.invoke(prompt)
+    raw_text: str = response.content
+
+    # Strip markdown code fences if Gemini wraps the JSON
+    stripped = raw_text.strip()
+    if stripped.startswith("```"):
+        stripped = stripped.split("\n", 1)[-1]
+        stripped = stripped.rsplit("```", 1)[0]
+    raw_text = stripped.strip()
 
     try:
         data = json.loads(raw_text)

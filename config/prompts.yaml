@@ -7,13 +7,13 @@ parse_query: |
   The commuter may write in Sinhala (සිංහල), Tamil (தமிழ்), or English.
 
   Extract the following fields from the query. Return ONLY valid JSON — no prose.
-  {
+  {{
     "language": "<si | ta | en>",
     "origin": "<station name in English, or null>",
     "destination": "<station name in English, or null>",
     "requested_time": "<HH:MM 24h, or null>",
     "raw_intent": "<brief English summary of what the user wants>"
-  }
+  }}
 
   Rules:
   - Detect language from script and vocabulary, not user claims.
@@ -44,10 +44,10 @@ respond_clear: |
   - Status: On time
 
   Return JSON only:
-  {
+  {{
     "final_response_native": "<response in {language}>",
     "final_response_en": "<English translation>"
-  }
+  }}
 
 # ── Response: Disrupted route with alternative ────────────────────────────────
 respond_disrupted: |
@@ -66,10 +66,10 @@ respond_disrupted: |
   - To: {destination}, arriving {alt_arrival}
 
   Return JSON only:
-  {
+  {{
     "final_response_native": "<response in {language}>",
     "final_response_en": "<English translation>"
-  }
+  }}
 
 # ── Response: No alternative available ───────────────────────────────────────
 respond_no_alternative: |
@@ -81,7 +81,7 @@ respond_no_alternative: |
   Disruption: {disruption_message}
 
   Return JSON only:
-  {
+  {{
     "final_response_native": "<response in {language}>",
     "final_response_en": "<English translation>"
-  }
+  }}

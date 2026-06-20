@@ -593,12 +593,13 @@ dependencies = [
     { name = "chromadb" },
     { name = "fastapi" },
     { name = "google-generativeai" },
+    { name = "googlemaps" },
     { name = "httpx" },
     { name = "langchain" },
     { name = "langchain-chroma" },
     { name = "langchain-google-genai" },
+    { name = "langchain-groq" },
     { name = "langgraph" },
-    { name = "pdf-oxide" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-dotenv" },
@@ -623,13 +624,14 @@ requires-dist = [
     { name = "chromadb", specifier = ">=0.5.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "google-generativeai", specifier = ">=0.8.0" },
+    { name = "googlemaps", specifier = ">=4.10.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "langchain", specifier = ">=0.3.0" },
     { name = "langchain-chroma", specifier = ">=0.1.0" },
     { name = "langchain-google-genai", specifier = ">=2.0.0" },
+    { name = "langchain-groq", specifier = ">=0.2.0" },
     { name = "langgraph", specifier = ">=0.2.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.11.0" },
-    { name = "pdf-oxide", specifier = ">=0.3.67" },
     { name = "pydantic", specifier = ">=2.7.0" },
     { name = "pydantic-settings", specifier = ">=2.4.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
@@ -1124,6 +1126,32 @@ wheels = [
 ]
 
 [[package]]
+name = "googlemaps"
+version = "4.10.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fe/26/bca4d737a9acea25e94c19940a780bbf0be64a691f7caf3a68467d3a5838/googlemaps-4.10.0.tar.gz", hash = "sha256:3055fcbb1aa262a9159b589b5e6af762b10e80634ae11c59495bd44867e47d88", size = 33056, upload-time = "2023-01-26T16:45:02.501Z" }
+
+[[package]]
+name = "groq"
+version = "0.37.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "distro" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "sniffio" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e9/78/18948a9056e1509c87e10ab8316a90ecce87035fbd53342dffdf97f4de00/groq-0.37.1.tar.gz", hash = "sha256:7353d6dfb60834fd7aacbb86af106e2dc2aeaff6d0edd65fb2fd0f16bd39314c", size = 145289, upload-time = "2025-12-04T18:08:07.118Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5f/d6/645a081750e43f858b7d09dce5d8e1e76cf11e7e4bdba81252e04f78963d/groq-0.37.1-py3-none-any.whl", hash = "sha256:b49f8c8898c55eaec9f71f1342f3fcacc9560d67a08ce5f35fbfb84e8dacd3da", size = 137494, upload-time = "2025-12-04T18:08:05.801Z" },
+]
+
+[[package]]
 name = "grpcio"
 version = "1.81.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1510,6 +1538,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/5e/4b/a1acdba3a86f861d379cb654f234d334c04a4c93178c8c7b0182ddeb9966/langchain_google_genai-4.2.5.tar.gz", hash = "sha256:2abab4be22699a9cc29948b2bf012946f51a0bbf10ab3a4a9a129047234829f8", size = 271850, upload-time = "2026-06-10T01:48:57.06Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6a/82/3d4d3dc181ea1756f323dad4d5936239c2f404ea0acb5102316224280634/langchain_google_genai-4.2.5-py3-none-any.whl", hash = "sha256:289699ddb8e1076a76144f83e25e0086e4ce629b196fc103251f2a629e0756e5", size = 69404, upload-time = "2026-06-10T01:48:56.09Z" },
+]
+
+[[package]]
+name = "langchain-groq"
+version = "1.1.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "groq" },
+    { name = "langchain-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6e/4d/64b5e57e9e43f009fcb1591f567f0095bcf38f0b705a2d63cec4c04e0d56/langchain_groq-1.1.3.tar.gz", hash = "sha256:890c099a55526bceafc3e696d123cb9d36464c6664a3ead34ae6e09e0d50caeb", size = 192228, upload-time = "2026-06-10T04:16:08.009Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a7/5d/2f862bf5623d5c8ca6ed8a8917a7b1410e6d3595ee0bac12aff508556f76/langchain_groq-1.1.3-py3-none-any.whl", hash = "sha256:a69bb8212b7a699f407c033bf41ca526db8de68f438d51a41740a72bf6dc09bf", size = 20779, upload-time = "2026-06-10T04:16:06.754Z" },
 ]
 
 [[package]]
@@ -2463,22 +2504,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/5a/82/42f767fc1c1143d6fd36efb827202a2d997a375e160a71eb2888a925aac1/pathspec-1.1.1.tar.gz", hash = "sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a", size = 135180, upload-time = "2026-04-27T01:46:08.907Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f1/d9/7fb5aa316bc299258e68c73ba3bddbc499654a07f151cba08f6153988714/pathspec-1.1.1-py3-none-any.whl", hash = "sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189", size = 57328, upload-time = "2026-04-27T01:46:07.06Z" },
-]
-
-[[package]]
-name = "pdf-oxide"
-version = "0.3.67"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4a/ed/04c9c59cc8f144c05f52c48cfe7523ec68130e85dbedfd70a5090634e08d/pdf_oxide-0.3.67.tar.gz", hash = "sha256:e6e532ea252201a3810d69cb1cfdee596cfaf7d842c943fedbf5a7194dd1e94b", size = 6555237, upload-time = "2026-06-20T09:14:34.528Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b4/c3/456bfb901eab8dec6648682f0075fcd7a341ad1a494838e5184732fd9b9b/pdf_oxide-0.3.67-cp38-abi3-macosx_10_12_x86_64.whl", hash = "sha256:aab83a28667d63eb12e2e5a5fb0058a3983807bc1520f3ba5ece02d8ef10dc4c", size = 10636191, upload-time = "2026-06-20T09:14:13.709Z" },
-    { url = "https://files.pythonhosted.org/packages/d7/6f/92aaeb753d1bbd7d7457e918d6fdaa233429d94b740873b8e848a9362326/pdf_oxide-0.3.67-cp38-abi3-macosx_11_0_arm64.whl", hash = "sha256:869d9f474f81f36c1a0e69bde63442f727b4f91d3060fa9b9ef51173ab5112a3", size = 10025993, upload-time = "2026-06-20T09:14:16.497Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/2f/0b87cc5f0a22052c4710cb1ebc6329ecdff62ee02b47114dc61d8685cc48/pdf_oxide-0.3.67-cp38-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:c3e120fea32fc5d9a1c8660520c10d3311d0607544255920bcfd887904db0ad3", size = 10329778, upload-time = "2026-06-20T09:14:19.435Z" },
-    { url = "https://files.pythonhosted.org/packages/9a/26/ff19adc16e358452b7d294f1a8692d4503f99f6f4b811928279f01f92070/pdf_oxide-0.3.67-cp38-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:b3a8b5e2a2da86ebbee0cbf34501c9c8f9715e7e85569711a8ceaf977faa3431", size = 10965261, upload-time = "2026-06-20T09:14:21.962Z" },
-    { url = "https://files.pythonhosted.org/packages/9b/3c/3f2308178220b78ebbdd12c8d7250f3fb284bd4c40ea479e54d2ebdf536b/pdf_oxide-0.3.67-cp38-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:7ac3e67bcb4a37d76f29fad50eba23ff6df04b7d4128168d41389cf6bf33d853", size = 10515424, upload-time = "2026-06-20T09:14:24.506Z" },
-    { url = "https://files.pythonhosted.org/packages/13/43/74ce479766a854c99d586b29dbb489ea360547e5fd88a9f4d96ada248f4e/pdf_oxide-0.3.67-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:986c7848b0e3b73a66a4a44beea39e85edab2f994c65949c0d93cac5ca69570b", size = 11194641, upload-time = "2026-06-20T09:14:26.908Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/42/f7a695a0ae5890dee1f1b113638b5e9c39b2772ea95184e6acdc3facc95c/pdf_oxide-0.3.67-cp38-abi3-win_amd64.whl", hash = "sha256:eec385c2b17d471a532be76139b033ddffaaa237cd287597bd758dccae14b45b", size = 10952642, upload-time = "2026-06-20T09:14:29.657Z" },
-    { url = "https://files.pythonhosted.org/packages/9e/5d/f772228925be8bd9b472269bfc6a16b687f190b8aa1c1047472274679869/pdf_oxide-0.3.67-cp38-abi3-win_arm64.whl", hash = "sha256:f3b5ac8c621d2a3c6b7448a2577946359b081dbb8dd4b734a77e69d32dcc9d4d", size = 10237337, upload-time = "2026-06-20T09:14:32.3Z" },
 ]
 
 [[package]]

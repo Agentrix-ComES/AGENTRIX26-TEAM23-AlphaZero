@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 
+from langchain_groq import ChatGroq
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
 from commute_agent.core.config import get_settings
@@ -21,6 +22,29 @@ from commute_agent.core.logging import get_logger
 from commute_agent.domain.enums import DisruptionLevel, Language
 
 logger = get_logger(__name__)
+
+def _invoke_llm(prompt: str) -> dict:
+    """Call Gemini with `prompt`, parse the JSON response, return the dict."""
+    settings = get_settings()
+    llm = ChatGroq(
+        model=settings.groq_model,
+        temperature=settings.gemini_temperature,
+        groq_api_key=settings.groq_api_key,
+    )
+    raw_text: str = llm.invoke(prompt).content
+
+    # Strip markdown code fences Gemini sometimes adds
+    stripped = raw_text.strip()
+    if stripped.startswith("```"):
+        stripped = stripped.split("\n", 1)[-1]
+        stripped = stripped.rsplit("```", 1)[0]
+    raw_text = stripped.strip()
+
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise NLUParseError(f"LLM returned invalid JSON: {raw_text[:200]}") from exc
+
 
 # Fallback clarification messages — used when LLM parsing fails
 _CLARIFY = {
@@ -73,24 +97,9 @@ def _generate_clear_response(state: dict, language: str) -> dict:
         arrival_time=route.get("arrival_time", ""),
     )
 
-    # TODO(Member 3): Call Gemini with `prompt` and parse JSON response.
-    #   Use the same ChatGoogleGenerativeAI pattern as parser.py.
-    #   Validate with validate_response_output() before returning.
-
     logger.debug("Generating clear-route response in language=%r", language)
 
-    # ── STUB ──────────────────────────────────────────────────────────────────
-    stub_native = {
-        "si": f"ඔබේ ගමන සඳහා Train {route.get('train_id', '')} නියමිත වේලාවේ ධාවනය වේ.",
-        "ta": f"உங்கள் பயணத்திற்கு Train {route.get('train_id', '')} சரியான நேரத்தில் இயங்குகிறது.",
-        "en": f"Your train {route.get('train_id', '')} is running on time.",
-    }
-    result = {
-        "final_response_native": stub_native.get(language, stub_native["en"]),
-        "final_response_en": f"Your train {route.get('train_id', '')} is running on time. [STUB]",
-    }
-    # ── END STUB ──────────────────────────────────────────────────────────────
-
+    result = _invoke_llm(prompt)
     validate_response_output(result)
     return result
 
@@ -122,17 +131,9 @@ def _generate_disrupted_response(state: dict, language: str) -> dict:
         alt_arrival=alternative.get("arrival_time", ""),
     )
 
-    # TODO(Member 3): Call Gemini with `prompt` and parse JSON response.
-
     logger.debug("Generating disrupted-route response in language=%r", language)
 
-    # ── STUB ──────────────────────────────────────────────────────────────────
-    result = {
-        "final_response_native": f"[{language.upper()} STUB] Train disrupted. Alternative: {alternative.get('train_id', 'N/A')}",
-        "final_response_en": f"Your original train is disrupted. We recommend Train {alternative.get('train_id', 'N/A')} as an alternative. [STUB]",
-    }
-    # ── END STUB ──────────────────────────────────────────────────────────────
-
+    result = _invoke_llm(prompt)
     validate_response_output(result)
     return result
 
@@ -148,17 +149,9 @@ def _generate_no_alternative_response(state: dict, language: str) -> dict:
         disruption_message=disruption.get("message", "Service disrupted."),
     )
 
-    # TODO(Member 3): Call Gemini with `prompt` and parse JSON response.
-
     logger.debug("Generating no-alternative response in language=%r", language)
 
-    # ── STUB ──────────────────────────────────────────────────────────────────
-    result = {
-        "final_response_native": f"[{language.upper()} STUB] No alternative available. Please check later.",
-        "final_response_en": "We're sorry — no alternative train is available right now. Please check again shortly or contact the station. [STUB]",
-    }
-    # ── END STUB ──────────────────────────────────────────────────────────────
-
+    result = _invoke_llm(prompt)
     validate_response_output(result)
     return result
 
