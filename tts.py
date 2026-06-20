@@ -7,17 +7,15 @@ text = input("Enter text: ")
 
 file = "temp_sinhala.mp3"
 
-# 1. Generate speech
-tts = gTTS(text=text, lang='si') #english - en # sinhala - si
+# Generate speech
+tts = gTTS(text=text, lang='si') #english - en #sinhala - si #tamil-ta
 tts.save(file)
 
-# 2. Play audio (blocking)
 playsound(file)
 
-# 3. Ensure file is released
 time.sleep(0.5)
 
-# 4. Delete file
+# Delete file
 try:
     os.remove(file)
 except Exception as e:
