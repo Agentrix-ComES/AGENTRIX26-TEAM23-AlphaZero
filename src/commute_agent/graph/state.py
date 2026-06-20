@@ -30,6 +30,9 @@ class AgentState(TypedDict, total=False):
     requested_time: Optional[str]
     """Requested departure time in HH:MM 24h format, or None."""
 
+    preferred_mode: Optional[str]
+    """User's preferred transit mode: 'train' | 'bus' | None (any)."""
+
     # ── Route planning (Planner node) ─────────────────────────────────────────
     candidate_routes: list[dict]
     """All transit options returned by Google Maps (train + bus), serialised RouteOption dicts."""

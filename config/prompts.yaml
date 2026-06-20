@@ -12,6 +12,7 @@ parse_query: |
     "origin": "<station name in English, or null>",
     "destination": "<station name in English, or null>",
     "requested_time": "<HH:MM 24h, or null>",
+    "preferred_mode": "<train | bus | null>",
     "raw_intent": "<brief English summary of what the user wants>"
   }}
 
@@ -19,6 +20,9 @@ parse_query: |
   - Detect language from script and vocabulary, not user claims.
   - Normalise station names to their official English spelling
     (e.g. "කොළඹ" → "Colombo Fort", "கண்டி" → "Kandy").
+  - For preferred_mode: set "train" if the user says "train", "ට්‍රේන්", "ரயில்",
+    "rail", or similar; set "bus" if they say "bus", "බස්", "பஸ்"; set null if
+    unspecified or they say "any" / "fastest".
   - If a field cannot be determined, set it to null — never guess.
   - If the query is not transport-related, set all fields to null and set
     raw_intent to "off_topic".
@@ -34,43 +38,62 @@ clarify_query:
 
 # ── Response: Clear route ─────────────────────────────────────────────────────
 respond_clear: |
-  You are a multilingual Sri Lanka Railways assistant. Generate a friendly, concise
-  journey summary in {language} for the commuter, then provide an English translation.
+  You are a helpful Sri Lanka Railways commute assistant. Write a comprehensive,
+  friendly journey summary in {language}, then provide an English translation.
 
-  Journey details:
+  The user requested: {preferred_mode_note}
+
+  Journey details (from Google Maps live data):
   - Service: {train_id}
-  - Route: {description}
-  - From: {origin} at {departure_time}
-  - To: {destination}, arriving {arrival_time}
-  - Stops: {stops}
-  - Status: On time
+  - Route description: {description}
+  - Departure: {origin} at {departure_time}
+  - Arrival: {destination} at {arrival_time}
+  - Total journey time: {duration}
+  - Type: {journey_type}
+  - Stops along the way: {stops}
+
+  Your response must cover ALL of these points naturally:
+  1. Confirm the service name/number and whether it matches what the user asked for.
+  2. State exact departure and arrival times.
+  3. Mention the total journey duration.
+  4. If it's a multi-leg journey, explain each transfer clearly (where to board, where to alight, which service to take next).
+  5. List key intermediate stops or highlight major stations along the route.
+  6. Give one practical tip (e.g. arrive at the platform 10 minutes early, buy tickets in advance for InterCity Express).
 
   Return JSON only:
   {{
-    "final_response_native": "<response in {language}>",
-    "final_response_en": "<English translation>"
+    "final_response_native": "<comprehensive response in {language}>",
+    "final_response_en": "<comprehensive English translation>"
   }}
 
 # ── Response: Disrupted route with alternative ────────────────────────────────
 respond_disrupted: |
-  You are a multilingual Sri Lanka Railways assistant. The commuter's original train
-  is disrupted. Generate a clear, empathetic message in {language} that:
-  1. States the disruption plainly (type: {disruption_type}, delay: {delay_minutes} min).
-  2. Presents the alternative route immediately after.
-  Then provide an English translation.
+  You are a helpful Sri Lanka Railways commute assistant. The commuter's original
+  service is disrupted. Write a comprehensive, empathetic message in {language},
+  then provide an English translation.
 
   Original route (disrupted):
-  - Train: {original_train_id} from {origin} at {original_departure}
+  - Service: {original_train_id} from {origin} at {original_departure}
+  - Disruption: {disruption_type} — {delay_minutes} minutes delay
 
-  Alternative route:
-  - Train: {alt_train_id}
-  - From: {origin} at {alt_departure}
-  - To: {destination}, arriving {alt_arrival}
+  Alternative route (confirmed available):
+  - Service: {alt_train_id}
+  - Departure: {origin} at {alt_departure}
+  - Arrival: {destination} at {alt_arrival}
+  - Journey time: {alt_duration}
+  - Route: {alt_description}
+
+  Your response must cover ALL of these points naturally:
+  1. Acknowledge the disruption clearly and empathetically (type and delay duration).
+  2. Recommend the alternative service with its exact departure time.
+  3. Give the expected arrival time and total journey duration for the alternative.
+  4. If the alternative has transfers, explain each leg.
+  5. One practical tip (e.g. go to a specific platform, buy ticket early).
 
   Return JSON only:
   {{
-    "final_response_native": "<response in {language}>",
-    "final_response_en": "<English translation>"
+    "final_response_native": "<comprehensive response in {language}>",
+    "final_response_en": "<comprehensive English translation>"
   }}
 
 # ── Response: No alternative available ───────────────────────────────────────

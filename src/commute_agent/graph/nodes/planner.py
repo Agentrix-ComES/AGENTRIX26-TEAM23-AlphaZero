@@ -61,6 +61,7 @@ def planner_node(state: AgentState) -> AgentState:
         "origin": intent.origin,
         "destination": intent.destination,
         "requested_time": intent.requested_time,
+        "preferred_mode": intent.preferred_mode,
         "replan_attempts": state.get("replan_attempts", 0),
     }
 
@@ -71,6 +72,24 @@ def planner_node(state: AgentState) -> AgentState:
             destination=intent.destination,
             departure_time=intent.requested_time,
         )
+
+        # Filter by user's preferred transit mode if specified
+        preferred = intent.preferred_mode  # "train" | "bus" | None
+        if preferred:
+            mode_filtered = [r for r in routes if r.transit_mode.value == preferred]
+            if mode_filtered:
+                routes = mode_filtered
+                logger.info("[%s] Filtered to %d %s route(s)", NODE_NAME, len(routes), preferred)
+            else:
+                logger.warning(
+                    "[%s] No %s routes found — falling back to all %d route(s)",
+                    NODE_NAME, preferred, len(routes),
+                )
+                state_update["error"] = (
+                    f"No {preferred} routes found for this journey; "
+                    f"showing best available alternative."
+                )
+
         state_update["candidate_routes"] = [r.model_dump() for r in routes]
         state_update["candidate_route"] = routes[0].model_dump()
         logger.info(
