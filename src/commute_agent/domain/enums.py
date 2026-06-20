@@ -24,3 +24,8 @@ class TrainType(StrEnum):
     INTERCITY_EXPRESS = "InterCity Express"
     INTERCITY = "Intercity"
     SLOW = "Slow"
+
+
+class TransitMode(StrEnum):
+    TRAIN = "train"
+    BUS = "bus"

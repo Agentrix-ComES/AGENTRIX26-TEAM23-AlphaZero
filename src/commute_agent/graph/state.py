@@ -31,9 +31,11 @@ class AgentState(TypedDict, total=False):
     """Requested departure time in HH:MM 24h format, or None."""
 
     # ── Route planning (Planner node) ─────────────────────────────────────────
+    candidate_routes: list[dict]
+    """All transit options returned by Google Maps (train + bus), serialised RouteOption dicts."""
+
     candidate_route: Optional[dict]
-    """Best route returned by the Planner before any disruption check.
-    Serialised RouteOption dict (not the Pydantic object) for LangGraph compatibility."""
+    """Best route selected from candidate_routes before any disruption check."""
 
     # ── Disruption monitoring (Monitor node) ──────────────────────────────────
     disruption_status: Optional[dict]

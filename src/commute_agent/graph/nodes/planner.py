@@ -3,18 +3,18 @@ Planner node — first node in the graph.
 
 Responsibilities:
 1. Parse the raw user_query into structured intent (calls NLU).
-2. Retrieve the best candidate route from the RAG layer.
-3. Populate: language, origin, destination, requested_time, candidate_route in state.
+2. Discover all available transit routes via Google Maps Directions API.
+3. Populate: language, origin, destination, requested_time,
+             candidate_routes (full list), candidate_route (best) in state.
 """
 
 from __future__ import annotations
 
-from commute_agent.core.config import get_settings
 from commute_agent.core.exceptions import NLUParseError, OffTopicQueryError, RouteNotFoundError
 from commute_agent.core.logging import get_logger
 from commute_agent.graph.state import AgentState
 from commute_agent.nlu.parser import parse_query
-from commute_agent.tools.route_tool import get_routes
+from commute_agent.tools.google_maps_tool import get_transit_routes
 
 logger = get_logger(__name__)
 
@@ -41,9 +41,9 @@ def planner_node(state: AgentState) -> AgentState:
             **state,
             "trace": trace,
             "language": "en",
-            "error": "Your query doesn't seem to be about train travel. Please ask about a journey.",
-            "final_response_native": "Your query doesn't seem to be about train travel.",
-            "final_response_en": "Your query doesn't seem to be about train travel.",
+            "error": "Your query doesn't seem to be about public transport. Please ask about a journey.",
+            "final_response_native": "Your query doesn't seem to be about public transport.",
+            "final_response_en": "Your query doesn't seem to be about public transport.",
         }
     except NLUParseError as exc:
         logger.error("[%s] NLU parse failed: %s", NODE_NAME, exc)
@@ -64,20 +64,22 @@ def planner_node(state: AgentState) -> AgentState:
         "replan_attempts": state.get("replan_attempts", 0),
     }
 
-    # ── Step 2: Retrieve candidate routes ─────────────────────────────────────
+    # ── Step 2: Discover routes via Google Maps ────────────────────────────────
     try:
-        routes = get_routes(
-            query_text=state["user_query"],
+        routes = get_transit_routes(
             origin=intent.origin,
             destination=intent.destination,
-            time=intent.requested_time,
+            departure_time=intent.requested_time,
         )
-        # Pick the first (best) route as the candidate
-        best = routes[0]
-        state_update["candidate_route"] = best.model_dump()
-        logger.info("[%s] Candidate route: train_id=%r", NODE_NAME, best.train_id)
+        state_update["candidate_routes"] = [r.model_dump() for r in routes]
+        state_update["candidate_route"] = routes[0].model_dump()
+        logger.info(
+            "[%s] Found %d route(s); candidate route_id=%r mode=%r",
+            NODE_NAME, len(routes), routes[0].route_id, routes[0].transit_mode,
+        )
     except RouteNotFoundError as exc:
         logger.warning("[%s] No route found: %s", NODE_NAME, exc)
+        state_update["candidate_routes"] = []
         state_update["error"] = str(exc)
 
     return state_update
