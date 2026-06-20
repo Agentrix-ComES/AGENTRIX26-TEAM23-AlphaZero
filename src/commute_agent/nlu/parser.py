@@ -1,10 +1,8 @@
 """
-Member 3 — NLU query parser.
+NLU query parser — parse_query(user_query) → ParsedIntent.
 
-parse_query(user_query) → ParsedIntent
-
-Uses Gemini 1.5 Flash with a strict JSON output schema.
-Retry once on parse failure, then raise NLUParseError.
+Uses Groq (llama-3.3-70b-versatile) with a strict JSON output schema.
+Retries once on parse failure, then raises NLUParseError.
 """
 
 from __future__ import annotations
@@ -42,29 +40,30 @@ def parse_update(message: str, current_intent: dict) -> ParsedIntent:
         origin=current_intent.get("origin") or "not specified",
         destination=current_intent.get("destination") or "not specified",
         requested_time=current_intent.get("requested_time") or "not specified",
+        expected_arrival_time=current_intent.get("expected_arrival_time") or "not specified",
         preferred_mode=current_intent.get("preferred_mode") or "any",
     )
 
     try:
         raw_json = _call_llm_with_raw_prompt(prompt)
     except NLUParseError:
-        # Parsing failed — keep existing intent, don't crash
         return ParsedIntent(
             language=current_intent.get("language", "en"),
             origin=current_intent.get("origin"),
             destination=current_intent.get("destination"),
             requested_time=current_intent.get("requested_time"),
+            expected_arrival_time=current_intent.get("expected_arrival_time"),
             preferred_mode=current_intent.get("preferred_mode"),
             raw_intent="parse_error_fallback",
         )
 
-    # "start over" signal: LLM returns all null
     if raw_json.get("raw_intent") == "off_topic":
         return ParsedIntent(
             language=current_intent.get("language", "en"),
             origin=current_intent.get("origin"),
             destination=current_intent.get("destination"),
             requested_time=current_intent.get("requested_time"),
+            expected_arrival_time=current_intent.get("expected_arrival_time"),
             preferred_mode=current_intent.get("preferred_mode"),
             raw_intent="no_change",
         )

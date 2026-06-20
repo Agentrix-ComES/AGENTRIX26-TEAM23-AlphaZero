@@ -1,27 +1,36 @@
 """
-Member 2 — LangGraph StateGraph construction.
+LangGraph StateGraph construction.
 
 Graph topology:
   [START]
-     │
+     |
   planner ──(error/no route)──► responder ──► [END]
-     │
+     |
+  bus_rag
+     |
+  train_rag
+     |
+  ranker
+     |
+  uber
+     |
   monitor
-     │
-  ┌──┴─────────────────────────────┐
-  │ disruption_status == CLEAR     │ disruption_status != CLEAR
-  ▼                                ▼
-responder                       replanner
-  │                                │
-[END]                          (loop back to monitor,
-                                max MAX_REPLAN_ATTEMPTS)
-                                   │
-                                (cap reached)
-                                   ▼
-                               responder ──► [END]
+     |
+  +──────────────────────────────+
+  | level==CLEAR                 | level!=CLEAR
+  v                              v
+responder                     replanner
+  |                              |
+[END]                     (loop back to monitor,
+                           max MAX_REPLAN_ATTEMPTS)
+                                 |
+                            (cap reached)
+                                 v
+                           responder ──► [END]
 
 Public API:
-  run_commute_agent(user_query: str) → AgentState
+  run_commute_agent(user_query)          -> AgentState
+  run_commute_agent_from_intent(intent)  -> AgentState
 """
 
 from __future__ import annotations
@@ -31,10 +40,14 @@ from langgraph.graph import END, START, StateGraph
 from commute_agent.core.config import get_settings
 from commute_agent.core.logging import get_logger, setup_logging
 from commute_agent.domain.enums import DisruptionLevel
+from commute_agent.graph.nodes.bus_rag import bus_rag_node
 from commute_agent.graph.nodes.monitor import monitor_node
 from commute_agent.graph.nodes.planner import planner_node
+from commute_agent.graph.nodes.ranker import ranker_node
 from commute_agent.graph.nodes.replanner import replanner_node
 from commute_agent.graph.nodes.responder import responder_node
+from commute_agent.graph.nodes.train_rag import train_rag_node
+from commute_agent.graph.nodes.uber import uber_node
 from commute_agent.graph.state import AgentState
 
 logger = get_logger(__name__)
@@ -44,16 +57,11 @@ def _route_after_planner(state: AgentState) -> str:
     """If planner hit an unrecoverable error, skip to responder."""
     if state.get("error") and not state.get("candidate_route"):
         return "responder"
-    return "monitor"
+    return "bus_rag"
 
 
 def _route_after_monitor(state: AgentState) -> str:
-    """
-    Conditional edge: clear → responder, disrupted → replanner (if cap not hit).
-
-    The cap is checked HERE (not only in replanner_node) to guarantee the graph
-    always terminates — be ready to explain this double-guard in the Technical Defense.
-    """
+    """Conditional edge: clear -> responder, disrupted -> replanner (if cap not hit)."""
     settings = get_settings()
     disruption = state.get("disruption_status", {})
     level = disruption.get("level", DisruptionLevel.CLEAR) if disruption else DisruptionLevel.CLEAR
@@ -81,8 +89,12 @@ def build_graph() -> StateGraph:
     """Construct and compile the LangGraph StateGraph."""
     graph = StateGraph(AgentState)
 
-    # Register nodes
+    # Register all nodes
     graph.add_node("planner", planner_node)
+    graph.add_node("bus_rag", bus_rag_node)
+    graph.add_node("train_rag", train_rag_node)
+    graph.add_node("ranker", ranker_node)
+    graph.add_node("uber", uber_node)
     graph.add_node("monitor", monitor_node)
     graph.add_node("replanner", replanner_node)
     graph.add_node("responder", responder_node)
@@ -90,28 +102,34 @@ def build_graph() -> StateGraph:
     # Entry point
     graph.add_edge(START, "planner")
 
-    # Planner → conditional (error short-circuit or normal flow)
+    # Planner -> conditional (error short-circuit or enrichment pipeline)
     graph.add_conditional_edges(
         "planner",
         _route_after_planner,
-        {"monitor": "monitor", "responder": "responder"},
+        {"bus_rag": "bus_rag", "responder": "responder"},
     )
 
-    # Monitor → conditional (clear or disrupted)
+    # Enrichment pipeline (linear)
+    graph.add_edge("bus_rag", "train_rag")
+    graph.add_edge("train_rag", "ranker")
+    graph.add_edge("ranker", "uber")
+    graph.add_edge("uber", "monitor")
+
+    # Monitor -> conditional (clear or disrupted)
     graph.add_conditional_edges(
         "monitor",
         _route_after_monitor,
         {"responder": "responder", "replanner": "replanner"},
     )
 
-    # Replanner → back to Monitor (loop, bounded by cap in _route_after_monitor)
+    # Replanner -> back to Monitor (loop, bounded by cap in _route_after_monitor)
     graph.add_conditional_edges(
         "replanner",
         _route_after_replanner,
         {"monitor": "monitor"},
     )
 
-    # Responder → END
+    # Responder -> END
     graph.add_edge("responder", END)
 
     return graph.compile()
@@ -130,13 +148,14 @@ def _get_graph():
 
 def run_commute_agent(user_query: str) -> AgentState:
     """
-    Single public entry point — called by the UI (Member 4) and the API layer.
+    Run the full commute agent pipeline from a raw user query.
 
     Args:
         user_query: Raw text from the commuter in any supported language.
 
     Returns:
-        Populated AgentState with final_response_native, final_response_en, and trace.
+        Populated AgentState with final_response_native, final_response_en,
+        ranked_routes, tts_audio, and trace.
     """
     logger.info("run_commute_agent: query=%r", user_query[:80])
 
@@ -144,13 +163,20 @@ def run_commute_agent(user_query: str) -> AgentState:
         "user_query": user_query,
         "trace": [],
         "replan_attempts": 0,
+        "candidate_routes": [],
         "candidate_route": None,
+        "ranked_routes": [],
+        "uber_options": None,
+        "uber_last_mile": None,
+        "tts_audio": None,
         "disruption_status": None,
         "alternative_route": None,
         "language": "en",
         "origin": None,
         "destination": None,
         "requested_time": None,
+        "expected_arrival_time": None,
+        "preferred_mode": None,
         "final_response_native": "",
         "final_response_en": "",
         "error": None,
@@ -172,10 +198,10 @@ def run_commute_agent_from_intent(intent: dict) -> AgentState:
 
     Args:
         intent: dict with keys: origin, destination, requested_time,
-                preferred_mode, language (all optional except origin/destination).
+                expected_arrival_time, preferred_mode, language.
     """
     logger.info(
-        "run_commute_agent_from_intent: %r → %r",
+        "run_commute_agent_from_intent: %r -> %r",
         intent.get("origin"), intent.get("destination"),
     )
 
@@ -185,11 +211,16 @@ def run_commute_agent_from_intent(intent: dict) -> AgentState:
         "origin": intent.get("origin"),
         "destination": intent.get("destination"),
         "requested_time": intent.get("requested_time"),
+        "expected_arrival_time": intent.get("expected_arrival_time"),
         "preferred_mode": intent.get("preferred_mode"),
         "trace": [],
         "replan_attempts": 0,
         "candidate_routes": [],
         "candidate_route": None,
+        "ranked_routes": [],
+        "uber_options": None,
+        "uber_last_mile": None,
+        "tts_audio": None,
         "disruption_status": None,
         "alternative_route": None,
         "final_response_native": "",

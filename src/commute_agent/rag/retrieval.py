@@ -1,9 +1,9 @@
 """
-Member 1 — Data access contract.
+Data access layer — route retrieval and disruption checking.
 
 Public API (called by the graph nodes via tools):
-  retrieve_routes(query_text, origin, destination, time) → List[RouteOption]
-  check_disruption(route)                               → DisruptionStatus
+  retrieve_routes(query_text, origin, destination, time) -> List[RouteOption]
+  check_disruption(route)                               -> DisruptionStatus
 
 Both functions are fault-tolerant: they log and raise typed exceptions rather
 than returning None or empty lists silently.
@@ -46,34 +46,8 @@ def retrieve_routes(
         query_text[:60], origin, destination, time,
     )
 
-    # TODO(Member 1): Replace this stub with real Chroma semantic search.
-    #
-    #   Step 1 — embed the query:
-    #     query_vector = embed_texts([query_text])[0]
-    #
-    #   Step 2 — query the collection:
-    #     collection = get_collection()
-    #     results = collection.query(
-    #         query_embeddings=[query_vector],
-    #         n_results=top_k,
-    #         where=_build_filter(origin, destination),   # optional metadata filter
-    #     )
-    #
-    #   Step 3 — load full RouteOption objects by train_id from routes.json:
-    #     matched_ids = results["ids"][0]
-    #     all_routes = _load_all_routes()
-    #     routes = [r for r in all_routes if r.train_id in matched_ids]
-    #
-    #   Step 4 — apply similarity threshold:
-    #     distances = results["distances"][0]
-    #     routes = [r for r, d in zip(routes, distances) if d >= threshold]
-    #
-    #   Step 5 — if routes is empty, try a fallback keyword search on line/station names.
-    #
-    #   Step 6 — if still empty, raise RouteNotFoundError.
-
-    # ── STUB: return first route from routes.json unconditionally ─────────────
-    logger.warning("retrieve_routes is using the STUB implementation — wire Chroma next.")
+    # Falls back to keyword/filter matching on routes.json (Google Maps is the primary source).
+    logger.debug("retrieve_routes: keyword fallback on routes.json")
     all_routes = _load_all_routes()
     if not all_routes:
         raise RouteNotFoundError("No routes loaded from routes.json")
@@ -91,7 +65,6 @@ def retrieve_routes(
         )
 
     return filtered[:top_k]
-    # ── END STUB ──────────────────────────────────────────────────────────────
 
 
 def check_disruption(route: RouteOption) -> DisruptionStatus:

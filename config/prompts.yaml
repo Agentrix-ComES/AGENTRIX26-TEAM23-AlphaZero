@@ -3,26 +3,28 @@
 
 # ── NLU: Query parsing ────────────────────────────────────────────────────────
 parse_query: |
-  You are a multilingual intent parser for a Sri Lanka Railways commute assistant.
+  You are a multilingual intent parser for a Sri Lanka public transport assistant.
   The commuter may write in Sinhala (සිංහල), Tamil (தமிழ்), or English.
 
   Extract the following fields from the query. Return ONLY valid JSON — no prose.
   {{
     "language": "<si | ta | en>",
-    "origin": "<station name in English, or null>",
-    "destination": "<station name in English, or null>",
-    "requested_time": "<HH:MM 24h, or null>",
+    "origin": "<place name in English, or null>",
+    "destination": "<place name in English, or null>",
+    "requested_time": "<HH:MM 24h departure time, or null>",
+    "expected_arrival_time": "<HH:MM 24h arrival deadline, or null>",
     "preferred_mode": "<train | bus | null>",
     "raw_intent": "<brief English summary of what the user wants>"
   }}
 
   Rules:
   - Detect language from script and vocabulary, not user claims.
-  - Normalise station names to their official English spelling
+  - Normalise station/place names to their common English spelling
     (e.g. "කොළඹ" → "Colombo Fort", "கண்டி" → "Kandy").
-  - For preferred_mode: set "train" if the user says "train", "ට්‍රේන්", "ரயில்",
-    "rail", or similar; set "bus" if they say "bus", "බස්", "பஸ்"; set null if
-    unspecified or they say "any" / "fastest".
+  - For preferred_mode: set "train" if user says "train"/"ට්‍රේන්"/"ரயில்";
+    set "bus" if they say "bus"/"බස්"/"பஸ்"; null if unspecified.
+  - Set expected_arrival_time if user says "need to arrive by", "must be there by",
+    "deadline", "before X", or similar arrival-deadline phrases.
   - If a field cannot be determined, set it to null — never guess.
   - If the query is not transport-related, set all fields to null and set
     raw_intent to "off_topic".
@@ -39,14 +41,17 @@ parse_update: |
   - Origin: {origin}
   - Destination: {destination}
   - Departure time: {requested_time}
+  - Arrival deadline: {expected_arrival_time}
   - Preferred mode: {preferred_mode}
 
   New message from commuter: {message}
 
   Update the context based on what the commuter said. Rules:
   - Keep existing non-null values UNLESS the user explicitly changes them.
-  - Normalise station names to English (e.g. "කොළඹ" → "Colombo Fort", "கண்டி" → "Kandy").
+  - Normalise place names to English (e.g. "කොළඹ" → "Colombo Fort", "கண்டி" → "Kandy").
   - "change time to 8am" → requested_time = "08:00", keep everything else.
+  - "need to arrive by 2pm" / "before 14:00" → expected_arrival_time = "14:00".
+  - "no deadline" / "no" / "skip" → expected_arrival_time = null.
   - "by train" / "ට්‍රේන් එකෙන්" / "ரயிலில்" → preferred_mode = "train".
   - "by bus" / "බස් එකෙන්" / "பஸ்ஸில்" → preferred_mode = "bus".
   - "start over" or "cancel" or "restart" → set all fields to null.
@@ -56,9 +61,10 @@ parse_update: |
   Return ONLY valid JSON — no prose:
   {{
     "language": "<si | ta | en>",
-    "origin": "<station or null>",
-    "destination": "<station or null>",
+    "origin": "<place or null>",
+    "destination": "<place or null>",
     "requested_time": "<HH:MM 24h or null>",
+    "expected_arrival_time": "<HH:MM 24h or null>",
     "preferred_mode": "<train | bus | null>",
     "raw_intent": "<brief English summary of the update>"
   }}
@@ -128,6 +134,17 @@ respond_disrupted: |
     "final_response_native": "<comprehensive response in {language}>",
     "final_response_en": "<comprehensive English translation>"
   }}
+
+# ── Station name matcher (train_rag node) ────────────────────────────────────
+map_station_name: |
+  You are a station name matcher for Sri Lanka Railways.
+  Given a Google Maps station name and a list of official station names from
+  trainschedule.lk, return the single best matching official name.
+  If no reasonable match exists, return null.
+  Return ONLY valid JSON — no prose: {{"matched_station": "<name or null>"}}
+
+  Google Maps name: {gmaps_name}
+  Official station list: {station_list}
 
 # ── Response: No alternative available ───────────────────────────────────────
 respond_no_alternative: |

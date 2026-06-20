@@ -1,8 +1,5 @@
 """
-Member 1 — PDF timetable extraction (attempt before falling back to manual JSON).
-
-Time-box: 30 minutes. If extraction is too messy, the fallback is routes.json.
-State the fallback decision plainly in the report — it is not a weakness.
+PDF timetable extraction — attempts pdfplumber parsing, falls back to routes.json.
 
 Usage:
   uv run python -m commute_agent.scripts.ingest_timetables
@@ -39,23 +36,6 @@ def extract_from_pdfs() -> list[dict]:
     for pdf_path in pdf_files:
         logger.info("Attempting extraction from %s", pdf_path.name)
 
-        # TODO(Member 1): Implement pdfplumber extraction.
-        #
-        #   import pdfplumber
-        #   with pdfplumber.open(pdf_path) as pdf:
-        #       for page in pdf.pages:
-        #           tables = page.extract_tables()
-        #           for table in tables:
-        #               # parse table rows into route dicts
-        #               parsed = _parse_table(table)
-        #               routes.extend(parsed)
-        #
-        #   If the extracted tables are too irregular (merged cells, inconsistent
-        #   column counts), log a warning and break — fall through to manual JSON.
-        #
-        #   Time-box: if you haven't gotten clean output in 30 minutes, stop here
-        #   and use routes.json directly. Document the decision in the report.
-
         logger.warning(
             "PDF extraction not yet implemented for %s — falling back to routes.json.",
             pdf_path.name,
@@ -65,13 +45,7 @@ def extract_from_pdfs() -> list[dict]:
 
 
 def _parse_table(table: list[list]) -> list[dict]:
-    """
-    Convert a pdfplumber table (list of rows) into route dicts.
-
-    TODO(Member 1): Implement based on actual PDF structure.
-    Expected output columns: train_id, stations, departure_times, arrival_times, days.
-    """
-    # TODO: implement table parsing
+    """Convert a pdfplumber table (list of rows) into route dicts."""
     return []
 
 

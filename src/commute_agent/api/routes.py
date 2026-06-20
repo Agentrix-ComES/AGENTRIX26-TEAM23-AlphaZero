@@ -15,12 +15,7 @@ router = APIRouter(prefix="/api/v1", tags=["commute"])
 
 @router.post("/query", response_model=AgentResponse)
 async def query_route(body: QueryRequest) -> AgentResponse:
-    """
-    Main endpoint — accepts a commuter query and returns the full agent state.
-
-    Member 4 can call this from Streamlit via httpx if a separate backend process
-    is preferred, or call run_commute_agent() directly in-process.
-    """
+    """Main endpoint — accepts a commuter query and returns the full agent state."""
     try:
         state = run_commute_agent(body.user_query)
     except Exception as exc:
@@ -50,15 +45,7 @@ async def health() -> dict:
 
 @router.post("/disruptions/{disruption_id}/activate")
 async def activate_disruption(disruption_id: str) -> dict:
-    """
-    Demo helper — activate a disruption scenario by ID.
-
-    TODO(Member 5 / Member 1): Implement by setting `active: true` on the matching
-    record in disruptions.json (or an in-memory store) and invalidating the cache.
-
-    Used during the live demo to trigger the replan flow without manual file edits.
-    """
-    # TODO: implement disruption activation for demo
+    """Demo helper — invalidate cache to pick up changes made to disruptions.json."""
     from commute_agent.tools.cache import invalidate_all
     invalidate_all()
-    return {"message": f"Disruption {disruption_id} activation not yet implemented — cache cleared."}
+    return {"message": f"Cache cleared for disruption {disruption_id}."}

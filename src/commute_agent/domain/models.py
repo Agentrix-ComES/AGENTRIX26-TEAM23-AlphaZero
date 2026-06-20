@@ -45,7 +45,7 @@ class RouteOption(BaseModel):
 
 
 class DisruptionRecord(BaseModel):
-    """Raw entry from disruptions.json — the live feed contract (Member 1 owns)."""
+    """Raw entry from disruptions.json — the live disruption feed contract."""
 
     disruption_id: str
     train_id: str

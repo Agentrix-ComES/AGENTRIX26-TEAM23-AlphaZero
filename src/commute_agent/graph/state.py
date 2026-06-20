@@ -1,14 +1,8 @@
-"""
-Member 2 — Shared AgentState definition.
-
-THIS IS THE SINGLE SOURCE OF TRUTH for field names.
-Every node reads from and writes to this object.
-Do not add or rename fields without telling the whole team.
-"""
+"""Shared AgentState — single source of truth for all node I/O."""
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Optional
 from typing_extensions import TypedDict
 
 
@@ -30,6 +24,9 @@ class AgentState(TypedDict, total=False):
     requested_time: Optional[str]
     """Requested departure time in HH:MM 24h format, or None."""
 
+    expected_arrival_time: Optional[str]
+    """Arrival deadline in HH:MM 24h format, or None if no deadline was given."""
+
     preferred_mode: Optional[str]
     """User's preferred transit mode: 'train' | 'bus' | None (any)."""
 
@@ -39,6 +36,19 @@ class AgentState(TypedDict, total=False):
 
     candidate_route: Optional[dict]
     """Best route selected from candidate_routes before any disruption check."""
+
+    # ── Enrichment and ranking (bus_rag / train_rag / ranker nodes) ───────────
+    ranked_routes: list[dict]
+    """Top-5 routes after ranking by departure time, deadline fit, and mode preference."""
+
+    uber_options: Optional[list[dict]]
+    """Ride-hailing quotes from RideService — populated when no transit fits or for last-mile."""
+
+    uber_last_mile: Optional[list[dict]]
+    """Ride-hailing quotes for the final transfer leg of a multi-leg journey."""
+
+    tts_audio: Optional[bytes]
+    """MP3 bytes of the English response — played by st.audio() in the UI."""
 
     # ── Disruption monitoring (Monitor node) ──────────────────────────────────
     disruption_status: Optional[dict]

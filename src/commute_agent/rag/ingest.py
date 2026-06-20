@@ -38,9 +38,6 @@ def ingest_routes() -> int:
     routes = [RouteOption(**r) for r in raw_routes]
     logger.info("Loaded %d routes from %s", len(routes), settings.routes_path)
 
-    # TODO(Member 1): If the PDF extraction path is used, load from parsed output
-    #   instead of routes.json here (same downstream interface).
-
     ids = [r.train_id for r in routes]
     texts = [r.description for r in routes]
     metadatas = [
@@ -65,11 +62,6 @@ def ingest_routes() -> int:
 
 def main() -> None:
     setup_logging()
-
-    # TODO(Member 1): Optionally attempt pdfplumber extraction first:
-    #   from commute_agent.scripts.ingest_timetables import extract_from_pdfs
-    #   extract_from_pdfs()   # writes/updates routes.json
-    # Then fall through to ingest_routes() regardless.
 
     count = ingest_routes()
     logger.info("Ingestion complete: %d routes indexed.", count)

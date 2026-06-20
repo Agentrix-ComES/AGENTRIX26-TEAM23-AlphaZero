@@ -26,8 +26,6 @@ def get_chroma_client() -> chromadb.PersistentClient:
     path = str(settings.chroma_persist_dir)
     logger.info("Opening Chroma at %s", path)
 
-    # TODO(Member 1): Confirm chroma_persist_dir exists before opening.
-    #   Run `scripts/ingest_timetables.py` first if the db is empty.
     return chromadb.PersistentClient(path=path)
 
 

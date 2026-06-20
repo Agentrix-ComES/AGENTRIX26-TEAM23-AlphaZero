@@ -15,15 +15,15 @@ class ParsedIntent(BaseModel):
     language: Language
     origin: Optional[str] = None
     destination: Optional[str] = None
-    requested_time: Optional[str] = None  # HH:MM 24h, or None
+    requested_time: Optional[str] = None
+    expected_arrival_time: Optional[str] = None
     preferred_mode: Optional[str] = None  # "train" | "bus" | None (any)
     raw_intent: str = ""
 
-    @field_validator("requested_time", mode="before")
+    @field_validator("requested_time", "expected_arrival_time", mode="before")
     @classmethod
     def normalise_time(cls, v: Optional[str]) -> Optional[str]:
-        """Accept 'null', empty string, or None — normalise all to None."""
-        if v in (None, "null", ""):
+        if v in (None, "null", "", "no", "none", "skip"):
             return None
         return v
 

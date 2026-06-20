@@ -21,17 +21,10 @@ def _get_embeddings():
     """Lazy-load the LangChain embedding wrapper (cached after first call)."""
     settings = get_settings()
 
-    # TODO(Member 1): Uncomment once google-generativeai is installed and key is set.
-    #   from langchain_google_genai import GoogleGenerativeAIEmbeddings
-    #   return GoogleGenerativeAIEmbeddings(
-    #       model=settings.embedding_model,
-    #       google_api_key=settings.google_api_key,
-    #   )
-
-    raise EmbeddingError(
-        "GoogleGenerativeAIEmbeddings not yet configured. "
-        "Set GOOGLE_API_KEY in .env and uncomment _get_embeddings()."
-    )
+    # Requires: pip install langchain-google-genai and GOOGLE_API_KEY in .env
+    # from langchain_google_genai import GoogleGenerativeAIEmbeddings
+    # return GoogleGenerativeAIEmbeddings(model=settings.embedding_model, google_api_key=settings.google_api_key)
+    raise EmbeddingError("GoogleGenerativeAIEmbeddings not configured — set GOOGLE_API_KEY in .env")
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
@@ -47,8 +40,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     embeddings = _get_embeddings()
 
     try:
-        # TODO(Member 1): Replace stub return with real call once _get_embeddings() is live.
-        #   return embeddings.embed_documents(texts)
-        raise NotImplementedError("embed_texts stub — see TODO above")
+        # return embeddings.embed_documents(texts)
+        raise NotImplementedError("embed_texts — configure _get_embeddings() first")
     except Exception as exc:
         raise EmbeddingError(f"Embedding call failed: {exc}") from exc

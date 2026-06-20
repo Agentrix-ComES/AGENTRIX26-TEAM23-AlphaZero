@@ -1,5 +1,5 @@
 """
-Member 3 — Multilingual response generator.
+Multilingual response generator.
 
 generate_response(state) → dict with keys:
   final_response_native  — answer in the commuter's detected language

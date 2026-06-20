@@ -1,11 +1,8 @@
 """
 Planner node — first node in the graph.
 
-Responsibilities:
-1. Parse the raw user_query into structured intent (calls NLU).
-2. Discover all available transit routes via Google Maps Directions API.
-3. Populate: language, origin, destination, requested_time,
-             candidate_routes (full list), candidate_route (best) in state.
+Parses the user query via NLU (or uses pre-populated intent in conversational mode),
+then discovers all available transit routes via the Google Maps Directions API.
 """
 
 from __future__ import annotations
@@ -41,6 +38,7 @@ def planner_node(state: AgentState) -> AgentState:
             origin=state.get("origin"),
             destination=state.get("destination"),
             requested_time=state.get("requested_time"),
+            expected_arrival_time=state.get("expected_arrival_time"),
             preferred_mode=state.get("preferred_mode"),
         )
         logger.info("[%s] Pre-populated intent: %r → %r", NODE_NAME, intent.origin, intent.destination)
@@ -73,6 +71,7 @@ def planner_node(state: AgentState) -> AgentState:
         "origin": intent.origin,
         "destination": intent.destination,
         "requested_time": intent.requested_time,
+        "expected_arrival_time": intent.expected_arrival_time,
         "preferred_mode": intent.preferred_mode,
         "replan_attempts": state.get("replan_attempts", 0),
     }
