@@ -1,39 +1,26 @@
-# from gtts import gTTS
-
-# text = input("Enter text: ")
-
-# tts = gTTS(text=text, lang='ta')  #english - en # sinhala - si
-# tts.save("output_tamil.mp3")
-
-# print("Saved as output.mp3")
-
-
-import asyncio
-import edge_tts
-import pygame
-import io
+from gtts import gTTS
+from playsound3 import playsound
+import os
+import time
 
 text = input("Enter text: ")
 
-VOICE = "en-US-JennyNeural"  # en -> en-US-JennyNeural  ta -> ta-IN-PallaviNeural
+file = "temp_sinhala.mp3"
 
-async def get_audio():
-    communicate = edge_tts.Communicate(text, VOICE)
-    audio_data = b""
+# 1. Generate speech
+tts = gTTS(text=text, lang='si') #english - en # sinhala - si
+tts.save(file)
 
-    async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            audio_data += chunk["data"]
+# 2. Play audio (blocking)
+playsound(file)
 
-    return audio_data
+# 3. Ensure file is released
+time.sleep(0.5)
 
-audio_bytes = asyncio.run(get_audio())
+# 4. Delete file
+try:
+    os.remove(file)
+except Exception as e:
+    print("Could not delete file:", e)
 
-# Play directly from memory
-pygame.mixer.init()
-
-pygame.mixer.music.load(io.BytesIO(audio_bytes))
-pygame.mixer.music.play()
-
-while pygame.mixer.music.get_busy():
-    pass
+print("Done.")
