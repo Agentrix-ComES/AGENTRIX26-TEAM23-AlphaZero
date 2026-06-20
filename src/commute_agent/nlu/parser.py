@@ -27,6 +27,51 @@ from commute_agent.nlu.models import ParsedIntent
 logger = get_logger(__name__)
 
 
+def parse_update(message: str, current_intent: dict) -> ParsedIntent:
+    """
+    Parse a follow-up message against an existing accumulated intent.
+
+    Merges new information with what is already known rather than starting
+    from scratch. Falls back to the current intent unchanged if the message
+    is off-topic or cannot be parsed.
+    """
+    cleaned = sanitise_query(message)
+    settings = get_settings()
+    prompt = settings.prompts_config["parse_update"].format(
+        message=cleaned,
+        origin=current_intent.get("origin") or "not specified",
+        destination=current_intent.get("destination") or "not specified",
+        requested_time=current_intent.get("requested_time") or "not specified",
+        preferred_mode=current_intent.get("preferred_mode") or "any",
+    )
+
+    try:
+        raw_json = _call_llm_with_raw_prompt(prompt)
+    except NLUParseError:
+        # Parsing failed — keep existing intent, don't crash
+        return ParsedIntent(
+            language=current_intent.get("language", "en"),
+            origin=current_intent.get("origin"),
+            destination=current_intent.get("destination"),
+            requested_time=current_intent.get("requested_time"),
+            preferred_mode=current_intent.get("preferred_mode"),
+            raw_intent="parse_error_fallback",
+        )
+
+    # "start over" signal: LLM returns all null
+    if raw_json.get("raw_intent") == "off_topic":
+        return ParsedIntent(
+            language=current_intent.get("language", "en"),
+            origin=current_intent.get("origin"),
+            destination=current_intent.get("destination"),
+            requested_time=current_intent.get("requested_time"),
+            preferred_mode=current_intent.get("preferred_mode"),
+            raw_intent="no_change",
+        )
+
+    return ParsedIntent(**raw_json)
+
+
 def parse_query(user_query: str) -> ParsedIntent:
     """
     Parse a raw commuter query (any language) into a structured ParsedIntent.
@@ -53,14 +98,10 @@ def parse_query(user_query: str) -> ParsedIntent:
     wait=wait_fixed(1),
     reraise=True,
 )
-def _call_llm_with_retry(query: str) -> dict:
-    """Call Gemini and parse the JSON response. Retried once on failure."""
+def _call_llm_with_raw_prompt(prompt: str) -> dict:
+    """Call Groq with an already-formatted prompt and parse JSON. Retried once on failure."""
     settings = get_settings()
-    prompt_template: str = settings.prompts_config["parse_query"]
-    prompt = prompt_template.format(user_query=query)
-
-    logger.debug("Calling Gemini for NLU parse (query=%r)", query[:60])
-
+    logger.debug("Calling Groq (raw prompt, first 60 chars=%r)", prompt[:60])
     llm = ChatGroq(
         model=settings.groq_model,
         temperature=settings.gemini_temperature,
@@ -68,17 +109,21 @@ def _call_llm_with_retry(query: str) -> dict:
     )
     response = llm.invoke(prompt)
     raw_text: str = response.content
-
-    # Strip markdown code fences if Gemini wraps the JSON
     stripped = raw_text.strip()
     if stripped.startswith("```"):
         stripped = stripped.split("\n", 1)[-1]
         stripped = stripped.rsplit("```", 1)[0]
     raw_text = stripped.strip()
-
     try:
-        data = json.loads(raw_text)
+        return json.loads(raw_text)
     except json.JSONDecodeError as exc:
         raise NLUParseError(f"LLM returned invalid JSON: {raw_text[:200]}") from exc
 
-    return data
+
+def _call_llm_with_retry(query: str) -> dict:
+    """Build parse_query prompt and delegate to the raw-prompt LLM helper."""
+    settings = get_settings()
+    prompt_template: str = settings.prompts_config["parse_query"]
+    prompt = prompt_template.format(user_query=query)
+    logger.debug("NLU parse query=%r", query[:60])
+    return _call_llm_with_raw_prompt(prompt)

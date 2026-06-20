@@ -30,6 +30,39 @@ parse_query: |
   Commuter query:
   {user_query}
 
+# ── NLU: Conversational intent update ────────────────────────────────────────
+parse_update: |
+  You are a multilingual intent updater for a Sri Lanka Railways commute assistant.
+  The commuter is refining or updating an existing journey request mid-conversation.
+
+  Current journey context (what we know so far):
+  - Origin: {origin}
+  - Destination: {destination}
+  - Departure time: {requested_time}
+  - Preferred mode: {preferred_mode}
+
+  New message from commuter: {message}
+
+  Update the context based on what the commuter said. Rules:
+  - Keep existing non-null values UNLESS the user explicitly changes them.
+  - Normalise station names to English (e.g. "කොළඹ" → "Colombo Fort", "கண்டி" → "Kandy").
+  - "change time to 8am" → requested_time = "08:00", keep everything else.
+  - "by train" / "ට්‍රේන් එකෙන්" / "ரயிலில்" → preferred_mode = "train".
+  - "by bus" / "බස් එකෙන්" / "பஸ்ஸில்" → preferred_mode = "bus".
+  - "start over" or "cancel" or "restart" → set all fields to null.
+  - If the message doesn't meaningfully change any field, return the context unchanged.
+  - Detect language from the new message.
+
+  Return ONLY valid JSON — no prose:
+  {{
+    "language": "<si | ta | en>",
+    "origin": "<station or null>",
+    "destination": "<station or null>",
+    "requested_time": "<HH:MM 24h or null>",
+    "preferred_mode": "<train | bus | null>",
+    "raw_intent": "<brief English summary of the update>"
+  }}
+
 # ── NLU: Clarification request (fallback) ────────────────────────────────────
 clarify_query:
   si: "කරුණාකර ඔබගේ ගමනාන්තය සහ ගමන් කරන වේලාව නැවත සඳහන් කරන්න."

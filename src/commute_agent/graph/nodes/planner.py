@@ -13,6 +13,7 @@ from __future__ import annotations
 from commute_agent.core.exceptions import NLUParseError, OffTopicQueryError, RouteNotFoundError
 from commute_agent.core.logging import get_logger
 from commute_agent.graph.state import AgentState
+from commute_agent.nlu.models import ParsedIntent
 from commute_agent.nlu.parser import parse_query
 from commute_agent.tools.google_maps_tool import get_transit_routes
 
@@ -32,27 +33,38 @@ def planner_node(state: AgentState) -> AgentState:
     trace.append(NODE_NAME)
     logger.info("[%s] Processing query: %r", NODE_NAME, state.get("user_query", "")[:60])
 
-    # ── Step 1: Parse the query ────────────────────────────────────────────────
-    try:
-        intent = parse_query(state["user_query"])
-    except OffTopicQueryError as exc:
-        logger.warning("[%s] Off-topic query: %s", NODE_NAME, exc)
-        return {
-            **state,
-            "trace": trace,
-            "language": "en",
-            "error": "Your query doesn't seem to be about public transport. Please ask about a journey.",
-            "final_response_native": "Your query doesn't seem to be about public transport.",
-            "final_response_en": "Your query doesn't seem to be about public transport.",
-        }
-    except NLUParseError as exc:
-        logger.error("[%s] NLU parse failed: %s", NODE_NAME, exc)
-        return {
-            **state,
-            "trace": trace,
-            "language": "en",
-            "error": str(exc),
-        }
+    # ── Step 1: Parse the query (skip if intent already pre-populated) ───────
+    if state.get("origin") is not None and state.get("destination") is not None:
+        # Conversational mode — intent was resolved by the UI before invoking the graph
+        intent = ParsedIntent(
+            language=state.get("language", "en"),
+            origin=state.get("origin"),
+            destination=state.get("destination"),
+            requested_time=state.get("requested_time"),
+            preferred_mode=state.get("preferred_mode"),
+        )
+        logger.info("[%s] Pre-populated intent: %r → %r", NODE_NAME, intent.origin, intent.destination)
+    else:
+        try:
+            intent = parse_query(state["user_query"])
+        except OffTopicQueryError as exc:
+            logger.warning("[%s] Off-topic query: %s", NODE_NAME, exc)
+            return {
+                **state,
+                "trace": trace,
+                "language": "en",
+                "error": "Your query doesn't seem to be about public transport. Please ask about a journey.",
+                "final_response_native": "Your query doesn't seem to be about public transport.",
+                "final_response_en": "Your query doesn't seem to be about public transport.",
+            }
+        except NLUParseError as exc:
+            logger.error("[%s] NLU parse failed: %s", NODE_NAME, exc)
+            return {
+                **state,
+                "trace": trace,
+                "language": "en",
+                "error": str(exc),
+            }
 
     state_update: AgentState = {
         **state,
