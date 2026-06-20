@@ -31,7 +31,7 @@ def extract_from_pdfs() -> list[dict]:
     pdf_files = list(raw_dir.glob("*.pdf"))
 
     if not pdf_files:
-        logger.info("No PDFs found in %s — using existing routes.json", raw_dir)
+        logger.warning("No PDFs found in %s — using existing routes.json", raw_dir)
         return []
 
     routes = []
