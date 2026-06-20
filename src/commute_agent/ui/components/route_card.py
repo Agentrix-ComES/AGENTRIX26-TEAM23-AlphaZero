@@ -10,16 +10,27 @@ def render_route_card(route: dict | None, title: str = "Planned Route") -> None:
     if not route:
         return
 
+    train_label = route.get("line") or route.get("route_id", "—")
+    stops: list[str] = route.get("stops", [])
+    departs = (route.get("departure_times") or ["—"])[0]
+    arrives = (route.get("arrival_times") or ["—"])[-1]
+    vehicle_type = route.get("vehicle_type", "")
+    description = route.get("description", "")
+    transit_mode = route.get("transit_mode", "")
+
     with st.container(border=True):
         st.markdown(f"**{title}**")
         col1, col2, col3 = st.columns(3)
-        col1.metric("Train", route.get("train_id", "—"))
-        col2.metric("Departs", route.get("departure_times", ["—"])[0])
-        col3.metric("Arrives", route.get("arrival_times", ["—"])[-1])
+        col1.metric("Service", train_label)
+        col2.metric("Departs", departs)
+        col3.metric("Arrives", arrives)
 
-        stations = route.get("stations", [])
-        if stations:
-            st.caption(" → ".join(stations))
+        if description:
+            st.info(description, icon="🚆" if transit_mode == "train" else "🚌")
 
-        if route.get("train_type"):
-            st.caption(f"Service type: {route['train_type']}")
+        if stops:
+            with st.expander(f"Stops ({len(stops)})"):
+                st.caption(" → ".join(stops))
+
+        if vehicle_type:
+            st.caption(f"Vehicle: {vehicle_type.replace('_', ' ').title()}")

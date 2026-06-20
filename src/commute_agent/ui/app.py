@@ -104,6 +104,17 @@ if submit and query.strip():
     else:
         render_route_card(state.get("candidate_route"), title="Your Route")
 
+    # ── All available routes (collapsible) ───────────────────────────────────
+    candidate_routes: list[dict] = state.get("candidate_routes", [])
+    if len(candidate_routes) > 1:
+        with st.expander(f"Show all {len(candidate_routes)} options from Google Maps"):
+            for i, r in enumerate(candidate_routes):
+                st.markdown(f"**Option {i + 1}** — {r.get('description', r.get('line', r.get('route_id', '—')))}")
+                dep = (r.get("departure_times") or ["—"])[0]
+                arr = (r.get("arrival_times") or ["—"])[-1]
+                st.caption(f"Departs {dep} · Arrives {arr} · {len(r.get('stops', []))} stops")
+                st.divider()
+
     st.divider()
 
     # ── Bilingual response ────────────────────────────────────────────────────

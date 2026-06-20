@@ -87,14 +87,20 @@ def _generate_clear_response(state: dict, language: str) -> dict:
     if not route:
         return _clarification_response(language)
 
+    stops: list[str] = route.get("stops", [])
+    departure_times: list[str] = route.get("departure_times", [])
+    arrival_times: list[str] = route.get("arrival_times", [])
+
     prompt_template: str = settings.prompts_config["respond_clear"]
     prompt = prompt_template.format(
         language=language,
-        train_id=route.get("train_id", ""),
-        origin=route.get("origin", state.get("origin", "")),
-        departure_time=route.get("departure_time", ""),
-        destination=route.get("destination", state.get("destination", "")),
-        arrival_time=route.get("arrival_time", ""),
+        train_id=route.get("line") or route.get("route_id", ""),
+        origin=stops[0] if stops else state.get("origin", ""),
+        departure_time=departure_times[0] if departure_times else "",
+        destination=stops[-1] if stops else state.get("destination", ""),
+        arrival_time=arrival_times[-1] if arrival_times else "",
+        description=route.get("description", ""),
+        stops=", ".join(stops) if stops else "",
     )
 
     logger.debug("Generating clear-route response in language=%r", language)
@@ -117,18 +123,22 @@ def _generate_disrupted_response(state: dict, language: str) -> dict:
     original = state.get("candidate_route", {})
     alternative = state.get("alternative_route", {})
 
+    orig_dep_times: list[str] = original.get("departure_times", [])
+    alt_dep_times: list[str] = alternative.get("departure_times", [])
+    alt_arr_times: list[str] = alternative.get("arrival_times", [])
+
     prompt_template: str = settings.prompts_config["respond_disrupted"]
     prompt = prompt_template.format(
         language=language,
         disruption_type=disruption.get("type", "delay"),
         delay_minutes=disruption.get("delay_minutes", "unknown"),
-        original_train_id=original.get("train_id", ""),
+        original_train_id=original.get("line") or original.get("route_id", ""),
         origin=state.get("origin", ""),
-        original_departure=original.get("departure_time", ""),
-        alt_train_id=alternative.get("train_id", ""),
-        alt_departure=alternative.get("departure_time", ""),
+        original_departure=orig_dep_times[0] if orig_dep_times else "",
+        alt_train_id=alternative.get("line") or alternative.get("route_id", ""),
+        alt_departure=alt_dep_times[0] if alt_dep_times else "",
         destination=state.get("destination", ""),
-        alt_arrival=alternative.get("arrival_time", ""),
+        alt_arrival=alt_arr_times[-1] if alt_arr_times else "",
     )
 
     logger.debug("Generating disrupted-route response in language=%r", language)

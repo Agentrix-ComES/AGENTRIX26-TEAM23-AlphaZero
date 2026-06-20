@@ -38,9 +38,11 @@ respond_clear: |
   journey summary in {language} for the commuter, then provide an English translation.
 
   Journey details:
-  - Train: {train_id}
+  - Service: {train_id}
+  - Route: {description}
   - From: {origin} at {departure_time}
   - To: {destination}, arriving {arrival_time}
+  - Stops: {stops}
   - Status: On time
 
   Return JSON only:
