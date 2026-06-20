@@ -8,7 +8,7 @@ Writes: disruption_status
 from __future__ import annotations
 
 from commute_agent.core.logging import get_logger
-from commute_agent.domain.enums import DisruptionLevel
+from commute_agent.domain.enums import DisruptionLevel, TransitMode
 from commute_agent.domain.models import DisruptionStatus, RouteOption
 from commute_agent.graph.state import AgentState
 from commute_agent.tools.disruption_tool import check_disruption
@@ -44,7 +44,16 @@ def monitor_node(state: AgentState) -> AgentState:
         }
 
     route = RouteOption(**route_dict)
-    logger.info("[%s] Checking train_id=%r (replan_attempt=%d)", NODE_NAME, route.train_id, replan_attempts)
+    logger.info("[%s] Checking route_id=%r mode=%r (replan_attempt=%d)", NODE_NAME, route.route_id, route.transit_mode, replan_attempts)
+
+    # Bus routes have no disruption feed — treat as clear
+    if route.transit_mode == TransitMode.BUS:
+        logger.info("[%s] Bus route — skipping disruption check (no feed available)", NODE_NAME)
+        return {
+            **state,
+            "trace": trace,
+            "disruption_status": {"level": DisruptionLevel.CLEAR, "disruption": None},
+        }
 
     status: DisruptionStatus = check_disruption(route)
     logger.info("[%s] Disruption level: %s", NODE_NAME, status.level)
