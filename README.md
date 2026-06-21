@@ -1,24 +1,95 @@
-# AGENTRIX 2026 — Team 23 AlphaZero
-## Disruption-Aware Commute Agent for Sri Lanka Public Transport
+# CommuteAI — Disruption-Aware Commute Agent for Sri Lanka
 
-An AI agent that helps commuters in Sri Lanka to find the best route based on publicly available bus and train schedules, detect real-time disruptions, and automatically replan.
+**AGENTRIX 2026 · Team 23 AlphaZero**
+
+An AI-powered commute assistant that helps Sri Lanka commuters find the best bus or train route, detects live disruptions, automatically replans when needed, and responds in Sinhala, Tamil, or English — with a voice read-aloud option.
+
+---
+
+## Features
+
+- **Multilingual** — understands and responds in Sinhala, Tamil, and English
+- **Live route discovery** — Google Maps Directions API (transit mode, bus + train alternatives)
+- **Real train schedules** — scrapes [trainschedule.lk](https://trainschedule.lk) on demand, with LLM-assisted station name mapping
+- **Bus timetable lookup** — next scheduled departure from a local Sri Lanka bus timetable dataset
+- **Multi-criteria route ranking** — scores routes by deadline compliance, departure time, mode preference, and number of transfers
+- **Disruption detection & auto-replanning** — detects delays and cancellations, retries up to 2 alternative routes
+- **Ride-hailing fallback** — bike / tuk-tuk / car quotes when no transit route fits
+- **Text-to-speech** — per-message Read Aloud button (Google TTS) in the chat UI
+- **Conversational intake** — collects origin, destination, departure time, and arrival deadline over multiple turns
+
+---
+
+## Architecture
+
+```
+User Query (Sinhala / Tamil / English)
+        │
+        ▼
+  ┌─────────────┐
+  │   Planner   │  NLU parse (Groq LLM) → route discovery (Google Maps)
+  └──────┬──────┘
+         │
+  ┌──────▼──────┐
+  │   Bus RAG   │  Enrich bus routes with next scheduled departure
+  └──────┬──────┘
+         │
+  ┌──────▼──────┐
+  │  Train RAG  │  Map station names → scrape trainschedule.lk
+  └──────┬──────┘
+         │
+  ┌──────▼──────┐
+  │   Ranker    │  Score & rank top-5 routes
+  └──────┬──────┘
+         │
+  ┌──────▼──────┐
+  │    Uber     │  Ride-hailing fallback quotes (if needed)
+  └──────┬──────┘
+         │
+  ┌──────▼──────┐
+  │   Monitor   │  Disruption check against live feed
+  └──────┬──────┘
+         │
+    ┌────┴──────────────────┐
+    │ CLEAR                 │ DISRUPTED
+    ▼                       ▼
+┌──────────┐         ┌────────────┐
+│ Responder│         │ Replanner  │──► Monitor (loop, max 2)
+└──────────┘         └────────────┘
+                           │ (cap reached)
+                           ▼
+                       Responder
+```
+
+The graph is implemented with **LangGraph** `StateGraph`. All node I/O passes through a single `AgentState` TypedDict — no global state, no side channels.
+
+### Key components
+
+| Layer | Location |
+|-------|----------|
+| LangGraph orchestration | `src/commute_agent/graph/` |
+| NLU (Groq llama-3.3-70b) | `src/commute_agent/nlu/` |
+| RAG / ChromaDB retrieval | `src/commute_agent/rag/` |
+| Streamlit UI | `src/commute_agent/ui/` |
+| FastAPI backend | `src/commute_agent/api/` |
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) package manager (`pip install uv`)
-- Google API key with Gemini access
 
-### 1. Clone and install dependencies
+- Python 3.11+
+- [uv](https://docs.astral.sh/uv/) package manager — `pip install uv`
+- **Groq API key** (free at [console.groq.com](https://console.groq.com)) — required for NLU and response generation
+- Google API key (optional — enables Google Maps route discovery and embeddings)
+
+### 1. Clone and install
 
 ```bash
 git clone https://github.com/Agentrix-ComES/AGENTRIX26-TEAM23-AlphaZero.git
 cd AGENTRIX26-TEAM23-AlphaZero
 uv sync
-uv sync --extra dev
 ```
 
 ### 2. Configure environment
@@ -27,25 +98,26 @@ uv sync --extra dev
 cp .env.example .env
 ```
 
-Open `.env` and set your key:
+Set your keys in `.env`:
 
+```env
+GROQ_API_KEY=your_groq_api_key_here
+GOOGLE_API_KEY=your_google_api_key_here   # optional
 ```
-GOOGLE_API_KEY=your_google_api_key_here
-```
 
-All other defaults work as-is for development.
+All other settings have working defaults.
 
-### 3. Ingest route data into ChromaDB
+### 3. (Optional) Ingest route data into ChromaDB
 
 ```bash
 uv run ingest
 ```
 
-This reads `data/routes.json`, embeds each route description with Google text-embedding-004, and persists the Chroma vector store to `data/chroma_db/`.
+Reads `data/routes.json`, embeds each route with `text-embedding-004`, and persists the vector store to `data/chroma_db/`. Requires a `GOOGLE_API_KEY`. Without this step the agent falls back to keyword-based route lookup.
 
 ### 4. Run the agent
 
-**Streamlit UI**
+**Streamlit UI (recommended)**
 
 ```bash
 uv run streamlit run src/commute_agent/ui/app.py
@@ -73,77 +145,68 @@ uv run run-agent
 pytest tests/ -v
 ```
 
-Tests that require real Gemini/Chroma calls are `pytest.skip`-ed by default and labelled with their checkpoint hour (Hour 4 / 7 / 9). Enable them as stubs are replaced with real implementations.
+---
+
+## Example Queries
+
+| Language | Query |
+|----------|-------|
+| English  | `I need to get from Colombo to Kandy by 10am, leaving around 7:30` |
+| English  | `What buses go from Nugegoda to Galle?` |
+| Sinhala  | `කොළඹ සිට මහනුවර දක්වා දුම්රිය ගමන් වේලාවන් මොනවාද?` |
+| Tamil    | `கொழும்பிலிருந்து கண்டி செல்ல சிறந்த பேருந்து எது?` |
 
 ---
 
-## Architecture
+## Demo: Disruption Activation
 
-```
-User Query (Sinhala / Tamil / English)
-        │
-        ▼
-  ┌─────────────┐
-  │   Planner   │  NLU parse → route retrieval
-  └──────┬──────┘
-         │
-         ▼
-  ┌─────────────┐
-  │   Monitor   │  Disruption check
-  └──────┬──────┘
-         │
-    ┌────┴────────────────┐
-    │ CLEAR               │ DISRUPTED
-    ▼                     ▼
-┌──────────┐       ┌────────────┐
-│ Responder│       │ Replanner  │──► Monitor (loop)
-└──────────┘       └────────────┘
-    │                    │ (cap reached)
-    ▼                    ▼
-  [END]             Responder ──► [END]
-```
+Disruptions in `data/disruptions.json` are `active: false` at startup. Activate them for demos:
 
-### Key components
+1. **Streamlit sidebar** — click "Activate: Train Delay (45 min)" or "Activate: Train Cancellation"
+2. **API** — `POST /api/v1/disruptions/{id}/activate`
+3. **Manually** — set `"active": true` in `data/disruptions.json`
 
-| Layer | Location | Owned by |
-|-------|----------|----------|
-| LangGraph orchestration | `src/commute_agent/graph/` | Member 2 |
-| NLU (Gemini 1.5 Flash) | `src/commute_agent/nlu/` | Member 3 |
-| RAG / ChromaDB retrieval | `src/commute_agent/rag/` | Member 1 |
-| Streamlit UI | `src/commute_agent/ui/` | Member 4 |
-| Tests, docs, diagrams | `tests/` | Member 5 |
+Click "Clear all disruptions" in the sidebar to reset (also invalidates the cache).
 
-### Design principles
-- **Loose coupling** — all personas and prompts live in `config/*.yaml`, not in code
-- **Bounded replanning** — hard cap of 2 replan attempts enforced at two levels (graph edge + replanner node) for Technical Defense justifiability
-- **Fault tolerance** — disruption tool catches errors and returns CLEAR rather than crashing; all LLM calls wrapped with Tenacity retry
-- **TTL cache** — route and disruption results cached with configurable TTL to avoid redundant API calls
-- **Multilingual** — every response produces both a native-language (`final_response_native`) and English (`final_response_en`) field
+Pre-loaded scenarios:
 
----
-
-## Demo Disruption Activation
-
-Disruptions in `data/disruptions.json` are all `active: false` at startup. To simulate disruptions during the demo:
-
-1. **Via Streamlit sidebar** — click the "Activate Delay (D001)" or "Activate Cancellation (D002)" buttons
-2. **Via API** — `POST /api/v1/disruptions/{id}/activate`
-3. **Manually** — open `data/disruptions.json` and set `"active": true` for any scenario, then restart
-
-To reset: click "Clear All Disruptions" in the sidebar (also invalidates the cache).
+| ID | Segment | Type |
+|----|---------|------|
+| D001 | Fort Railway Station → Kandy | 45-minute delay |
+| D002 | Fort Railway Station → Kandy | Full cancellation |
 
 ---
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `GOOGLE_API_KEY` | *(required)* | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-1.5-flash` | LLM model ID |
-| `EMBEDDING_MODEL` | `models/text-embedding-004` | Embedding model |
-| `CHROMA_PERSIST_DIR` | `./data/chroma_db` | Vector store location |
-| `CACHE_TTL_SECONDS` | `300` | Route cache lifetime (seconds) |
-| `MAX_REPLAN_ATTEMPTS` | `2` | Hard cap on replanning loops |
-| `LOG_LEVEL` | `INFO` | Logging verbosity |
-| `API_HOST` / `API_PORT` | `0.0.0.0` / `8000` | FastAPI bind address |
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `GROQ_API_KEY` | **Yes** | — | Groq API key for NLU and response generation |
+| `GOOGLE_API_KEY` | No | — | Google Cloud key (Maps, Gemini embeddings, TTS) |
+| `GOOGLE_MAPS_API_KEY` | No | — | Dedicated Maps key (overrides `GOOGLE_API_KEY` for Maps) |
+| `CHROMA_PERSIST_DIR` | No | `./data/chroma_db` | ChromaDB vector store location |
+| `CACHE_TTL_SECONDS` | No | `300` | Route cache TTL in seconds |
+| `MAX_REPLAN_ATTEMPTS` | No | `2` | Hard cap on disruption replanning loops |
+| `LOG_LEVEL` | No | `INFO` | Logging verbosity |
+| `API_HOST` / `API_PORT` | No | `0.0.0.0` / `8000` | FastAPI bind address |
 
+---
+
+## Data Files
+
+| File | Description |
+|------|-------------|
+| `data/routes.json` | Train schedule reference data (used for ChromaDB ingestion) |
+| `data/disruptions.json` | Simulated live disruption feed — set `active: true` to trigger |
+| `data/bus_timetables.json` | Sri Lanka bus timetables with departure schedules (20 routes) |
+| `data/stations.json` | 390 official Sri Lanka Railways station names from trainschedule.lk |
+
+---
+
+## Design Principles
+
+- **Bounded replanning** — hard cap of 2 replan attempts enforced at two independent levels (graph routing function + replanner node) so the graph always terminates
+- **Graceful degradation** — each node falls back silently on failures: scraping errors retain Google Maps times, missing timetable entries pass through unchanged, LLM parse failures trigger a clarification prompt
+- **Loose coupling** — all prompts live in `config/prompts.yaml`, not hardcoded in nodes
+- **TTL caching** — route and disruption results cached (5 min / 60 sec) to avoid redundant API calls
+- **Multilingual at every layer** — NLU detects language, all responses return both native and English text, TTS always reads the English version
