@@ -74,6 +74,31 @@ _WELCOME = (
 )
 
 
+def _render_read_aloud_button(text: str, msg_index: int) -> None:
+    """Render a Read aloud button for any assistant message.
+
+    On click, generates gTTS audio in-browser and autoplays it.
+    msg_index must be unique per message (use the message's position in
+    st.session_state.messages, or its anticipated position for new messages).
+    """
+    btn_key = f"tts_btn_{msg_index}"
+    audio_key = f"tts_audio_{msg_index}"
+
+    if st.button("🔊 Read aloud", key=btn_key):
+        try:
+            import io
+            from gtts import gTTS
+            buf = io.BytesIO()
+            gTTS(text=text, lang="en", slow=False).write_to_fp(buf)
+            buf.seek(0)
+            st.session_state[audio_key] = buf.read()
+        except Exception as exc:
+            st.warning(f"Could not generate audio: {exc}")
+
+    if st.session_state.get(audio_key):
+        st.audio(st.session_state[audio_key], format="audio/mp3", autoplay=True)
+
+
 def _lang(intent: dict) -> str:
     return intent.get("language", "en")
 
@@ -192,16 +217,6 @@ def _render_plan_components(state: dict) -> None:
     if uber_last_mile:
         _render_uber_card(uber_last_mile, "Last-mile ride to your destination:")
 
-    # TTS audio — show a button; clicking it reveals the player with autoplay
-    tts_audio: bytes | None = state.get("tts_audio")
-    if tts_audio:
-        audio_key = int.from_bytes(tts_audio[:8], "big")
-        play_key = f"tts_play_{audio_key}"
-        if st.button("🔊 Read aloud", key=f"tts_btn_{audio_key}"):
-            st.session_state[play_key] = True
-        if st.session_state.get(play_key):
-            st.audio(tts_audio, format="audio/mp3", autoplay=True)
-
     if state.get("trace"):
         render_agent_trace(state["trace"])
 
@@ -270,9 +285,14 @@ if not st.session_state.messages:
     with st.chat_message("assistant"):
         st.markdown(_WELCOME)
 
-for msg in st.session_state.messages:
+for _i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+
+        if msg["role"] == "assistant":
+            # Read aloud always uses English text (stored as tts_text, else english_translation, else content)
+            _msg_tts_text = msg.get("tts_text") or msg.get("english_translation") or msg["content"]
+            _render_read_aloud_button(_msg_tts_text, msg_index=_i)
 
         if msg.get("english_translation") and msg.get("language", "en") != "en":
             with st.expander("English translation"):
@@ -337,11 +357,13 @@ if prompt := st.chat_input("Ask about your journey…"):
                         "Please ask about a train or bus route."
                     )
                     st.markdown(off_topic_msg)
+                    _render_read_aloud_button(off_topic_msg, len(st.session_state.messages))
                     st.session_state.messages.append({"role": "assistant", "content": off_topic_msg})
                     st.stop()
                 except NLUParseError as exc:
                     err_msg = f"Sorry, I couldn't understand that. Could you rephrase? _(error: {exc})_"
                     st.markdown(err_msg)
+                    _render_read_aloud_button(err_msg, len(st.session_state.messages))
                     st.session_state.messages.append({"role": "assistant", "content": err_msg})
                     st.stop()
 
@@ -362,6 +384,7 @@ if prompt := st.chat_input("Ask about your journey…"):
                     st.session_state.last_planned_intent = None
                     restart_msg = "Sure, let's start fresh! Where would you like to travel?"
                     st.markdown(restart_msg)
+                    _render_read_aloud_button(restart_msg, len(st.session_state.messages))
                     st.session_state.messages.append({"role": "assistant", "content": restart_msg})
                     st.stop()
 
@@ -378,6 +401,7 @@ if prompt := st.chat_input("Ask about your journey…"):
 
         if clarification:
             st.markdown(clarification)
+            _render_read_aloud_button(clarification, len(st.session_state.messages))
             st.session_state.messages.append({"role": "assistant", "content": clarification})
             st.stop()
 
@@ -393,6 +417,7 @@ if prompt := st.chat_input("Ask about your journey…"):
             st.session_state.current_intent = new_intent
             arrival_q = _ASK_ARRIVAL.get(new_intent.get("language", "en"), _ASK_ARRIVAL["en"])
             st.markdown(arrival_q)
+            _render_read_aloud_button(arrival_q, len(st.session_state.messages))
             st.session_state.messages.append({"role": "assistant", "content": arrival_q})
             st.stop()
 
@@ -407,6 +432,7 @@ if prompt := st.chat_input("Ask about your journey…"):
                 f"Want to change the **time**, **mode**, or **destination**?"
             )
             st.markdown(same_plan_msg)
+            _render_read_aloud_button(same_plan_msg, len(st.session_state.messages))
             st.session_state.messages.append({"role": "assistant", "content": same_plan_msg})
             st.stop()
 
@@ -417,6 +443,7 @@ if prompt := st.chat_input("Ask about your journey…"):
             except Exception as exc:
                 err = f"Agent error: {exc}"
                 st.error(err, icon="❌")
+                _render_read_aloud_button(err, len(st.session_state.messages))
                 st.session_state.messages.append({"role": "assistant", "content": err})
                 st.stop()
 
@@ -432,6 +459,10 @@ if prompt := st.chat_input("Ask about your journey…"):
         st.caption(f"Detected language: **{lang_map.get(lang, lang)}**")
         st.markdown(response_text)
 
+        # Read aloud uses English text regardless of native language
+        tts_text = english or response_text
+        _render_read_aloud_button(tts_text, len(st.session_state.messages))
+
         english_translation: str | None = None
         if lang != "en" and english:
             with st.expander("English translation"):
@@ -445,5 +476,6 @@ if prompt := st.chat_input("Ask about your journey…"):
             "content": response_text,
             "language": lang,
             "english_translation": english_translation,
+            "tts_text": tts_text,
             "agent_state": state,
         })
