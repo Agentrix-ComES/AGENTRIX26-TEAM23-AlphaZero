@@ -17,6 +17,7 @@ from commute_agent.core.exceptions import NLUParseError
 from commute_agent.core.guardrails import (
     check_off_topic,
     sanitise_query,
+    validate_mode_change,
     validate_parsed_intent,
 )
 from commute_agent.core.logging import get_logger
@@ -68,7 +69,11 @@ def parse_update(message: str, current_intent: dict) -> ParsedIntent:
             raw_intent="no_change",
         )
 
-    return ParsedIntent(**raw_json)
+    intent = ParsedIntent(**raw_json)
+    intent.preferred_mode = validate_mode_change(
+        cleaned, current_intent.get("preferred_mode"), intent.preferred_mode
+    )
+    return intent
 
 
 def parse_query(user_query: str) -> ParsedIntent:
@@ -88,7 +93,9 @@ def parse_query(user_query: str) -> ParsedIntent:
         raise
 
     validate_parsed_intent(raw_json)
-    return ParsedIntent(**raw_json)
+    intent = ParsedIntent(**raw_json)
+    intent.preferred_mode = validate_mode_change(cleaned, None, intent.preferred_mode)
+    return intent
 
 
 @retry(

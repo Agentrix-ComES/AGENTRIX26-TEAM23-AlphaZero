@@ -26,8 +26,10 @@ def replanner_node(state: AgentState) -> AgentState:
     the Google Maps results already stored in candidate_routes.
 
     Strategy:
-      1. Determine which route_id is currently disrupted.
-      2. Filter it out of candidate_routes.
+      1. Determine which route_id(s) have already been tried.
+      2. Build a search order that respects the Ranker's scoring — ranked_routes
+         first (already sorted best-first), then any remaining candidate_routes
+         not covered by the ranker — and filter out anything already tried.
       3. Return the next available option as alternative_route.
       4. If nothing remains, store None — the Responder handles it gracefully.
     """
@@ -49,8 +51,14 @@ def replanner_node(state: AgentState) -> AgentState:
         if r and r.get("route_id"):
             tried_ids.add(r["route_id"])
 
+    # Prefer the Ranker's best-first order; only fall back to the raw
+    # Google Maps order for routes the Ranker didn't already consider.
+    ranked_routes: list[dict] = state.get("ranked_routes") or []
     candidate_routes: list[dict] = state.get("candidate_routes") or []
-    remaining = [r for r in candidate_routes if r.get("route_id") not in tried_ids]
+    ranked_ids = {r.get("route_id") for r in ranked_routes}
+    search_order = ranked_routes + [r for r in candidate_routes if r.get("route_id") not in ranked_ids]
+
+    remaining = [r for r in search_order if r.get("route_id") not in tried_ids]
 
     alternative_dict = None
     if remaining:

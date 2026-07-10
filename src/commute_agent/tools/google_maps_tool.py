@@ -51,19 +51,37 @@ def _extract_route(gmaps_route: dict, route_idx: int) -> Optional[RouteOption]:
 
     Each TRANSIT step becomes one leg. Per-leg route numbers, boarding stops,
     and alighting stops are captured and included in the description.
-    Walking steps are ignored. Returns None if there are no transit steps.
+    WALKING steps don't become legs of their own, but a WALKING step that
+    comes AFTER the last TRANSIT step is tracked as `last_mile_distance_m` —
+    this is the gap between where transit drops the commuter off and their
+    actual destination. A WALKING step between two TRANSIT steps (a transfer)
+    is deliberately not counted — the running total resets every time another
+    TRANSIT step is seen. Returns None if there are no transit steps.
+
+    Each TRANSIT step is also captured as a structured dict in `legs` (mode,
+    line, board/alight stop, times, distance) — this lets downstream nodes
+    (e.g. the last-mile Uber alternative in uber.py) reason about the FINAL
+    leg specifically without re-parsing the flattened description string.
     """
-    stops: list[str] = []
+    stops: list[str] = [] 
     times: list[str] = []
     leg_descriptions: list[str] = []
+    legs_data: list[dict] = []
     primary_transit_mode = TransitMode.BUS
     primary_line = ""
     primary_vehicle = ""
+    trailing_walk_distance_m = 0
 
     for leg in gmaps_route.get("legs", []):
         for step in leg.get("steps", []):
             if step.get("travel_mode") != "TRANSIT":
+                if step.get("travel_mode") == "WALKING":
+                    trailing_walk_distance_m += step.get("distance", {}).get("value", 0)
                 continue
+
+            # A TRANSIT step follows — any walking distance accumulated so
+            # far was a transfer between legs, not a last-mile gap. Reset.
+            trailing_walk_distance_m = 0
 
             details = step.get("transit_details", {})
             dep_stop = details.get("departure_stop", {}).get("name", "")
@@ -105,6 +123,16 @@ def _extract_route(gmaps_route: dict, route_idx: int) -> Optional[RouteOption]:
                 f"Board at {dep_stop}, Alight at {arr_stop} "
                 f"({dep_text} - {arr_text})"
             )
+            legs_data.append({
+                "mode": "train" if is_rail else "bus",
+                "line": line_name,
+                "route_ref": short_name,
+                "board_stop": dep_stop,
+                "alight_stop": arr_stop,
+                "departure": dep_hhmm,
+                "arrival": arr_hhmm,
+                "distance_m": step.get("distance", {}).get("value", 0),
+            })
 
     if not stops or not leg_descriptions:
         return None
@@ -127,6 +155,8 @@ def _extract_route(gmaps_route: dict, route_idx: int) -> Optional[RouteOption]:
         transit_mode=primary_transit_mode,
         vehicle_type=primary_vehicle,
         description=description,
+        last_mile_distance_m=trailing_walk_distance_m or None,
+        legs=legs_data,
     )
 
 

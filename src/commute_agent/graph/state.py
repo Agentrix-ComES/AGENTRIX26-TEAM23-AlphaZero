@@ -47,6 +47,17 @@ class AgentState(TypedDict, total=False):
     uber_last_mile: Optional[list[dict]]
     """Ride-hailing quotes for the final transfer leg of a multi-leg journey."""
 
+    uber_last_mile_distance_m: Optional[int]
+    """Distance (metres) the last-mile ride is covering — either a walking
+    gap with no transit, or a multi-leg route's short final leg."""
+
+    last_mile_transit_leg: Optional[dict]
+    """The local bus/train Google Maps found for a multi-leg route's final
+    leg (mode, line, board/alight stop, times, distance_m), presented as an
+    alternative alongside uber_last_mile so the commuter can choose. None
+    when there's no transit for the last stretch (pure walking-gap case) or
+    when there's nothing to offer at all."""
+
     tts_audio: Optional[bytes]
     """MP3 bytes of the English response — played by st.audio() in the UI."""
 
@@ -61,6 +72,12 @@ class AgentState(TypedDict, total=False):
 
     replan_attempts: int
     """Current replanning iteration count — checked against MAX_REPLAN_ATTEMPTS."""
+
+    original_disruption: Optional[dict]
+    """The disruption_status captured the FIRST time Monitor found a disruption
+    (before any replanning). Preserved across replan iterations so the Responder
+    can still explain what went wrong even after a later Monitor check — on the
+    replanned alternative — comes back clear."""
 
     # ── Final output (Responder node) ─────────────────────────────────────────
     final_response_native: str

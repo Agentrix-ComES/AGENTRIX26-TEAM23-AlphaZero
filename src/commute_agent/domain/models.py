@@ -26,6 +26,18 @@ class RouteOption(BaseModel):
     transit_mode: TransitMode = TransitMode.TRAIN
     vehicle_type: str = ""
     description: str = ""
+    last_mile_distance_m: Optional[int] = None
+    """Walking distance (metres) from the final transit alighting stop to the
+    journey's actual end, when Google Maps reports a trailing walking leg.
+    None when transit already ends at the destination, or for routes not
+    sourced from Google Maps (which don't populate this field)."""
+
+    legs: list[dict] = Field(default_factory=list)
+    """Structured per-TRANSIT-step data (mode, line, board/alight stop, times,
+    distance_m), in journey order. Populated by google_maps_tool so downstream
+    nodes can reason about individual legs (e.g. "is the final leg a short
+    local hop worth an Uber alternative?") without re-parsing `description`.
+    Empty for routes not sourced from Google Maps."""
 
     @property
     def origin(self) -> str:

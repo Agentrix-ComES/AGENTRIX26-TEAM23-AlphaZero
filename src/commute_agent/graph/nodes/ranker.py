@@ -4,8 +4,10 @@ Ranker node — selects the top-5 routes after bus_rag and train_rag enrichment.
 Ranking criteria (in priority order):
 1. Routes departing at or after requested_time rank above earlier ones.
 2. Routes arriving before expected_arrival_time rank above those that miss the deadline.
-3. Among equivalent routes, trains rank above buses (more reliable schedule).
-4. Fewer legs (transfers) is better.
+3. Fewer legs (transfers) is better — a direct route beats a multi-leg one even if
+   one of those legs is a train (more transfers means more places a plan can fail).
+4. Among routes with the same number of legs, trains rank above buses (more reliable
+   schedule) — this only breaks ties, it never overrides the leg-count preference.
 5. Earlier arrival time breaks remaining ties.
 
 Writes:
@@ -71,7 +73,11 @@ def _score(
     """
     Return a sort key tuple (lower = better).
 
-    (missed_deadline, before_requested, mode_penalty, legs, arrival_minutes)
+    (missed_deadline, before_requested, legs, mode_penalty, arrival_minutes)
+
+    legs comes before mode_penalty deliberately: a direct route must beat a
+    multi-leg one regardless of transit mode. mode_penalty only breaks ties
+    between routes that already have the same number of legs.
     """
     dep = _departure_dt(route)
     arr = _arrival_dt(route)
@@ -86,14 +92,14 @@ def _score(
     if deadline_dt and arr and arr > deadline_dt:
         missed_deadline = 1
 
-    # Penalty 3: bus > train (train schedules are more reliable)
-    mode_penalty = 0 if route.get("transit_mode") == TransitMode.TRAIN.value else 1
-
     legs = _leg_count(route)
+
+    # Penalty 3 (tiebreaker only): bus > train (train schedules are more reliable)
+    mode_penalty = 0 if route.get("transit_mode") == TransitMode.TRAIN.value else 1
 
     arrival_minutes = arr.hour * 60 + arr.minute if arr else 9999
 
-    return (missed_deadline, before_requested, mode_penalty, legs, arrival_minutes)
+    return (missed_deadline, before_requested, legs, mode_penalty, arrival_minutes)
 
 
 def ranker_node(state: AgentState) -> AgentState:

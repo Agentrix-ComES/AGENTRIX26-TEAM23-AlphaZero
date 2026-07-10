@@ -62,11 +62,22 @@ def monitor_node(state: AgentState) -> AgentState:
     if status.disruption:
         disruption_dict = status.disruption.model_dump()
 
-    return {
+    disruption_status = {"level": status.level, "disruption": disruption_dict}
+
+    update: AgentState = {
         **state,
         "trace": trace,
-        "disruption_status": {
-            "level": status.level,
-            "disruption": disruption_dict,
-        },
+        "disruption_status": disruption_status,
     }
+
+    # Preserve the ORIGINAL disruption details the first time we see one, so the
+    # Responder can still explain what went wrong even after a later check (on
+    # the replanned alternative) comes back clear and overwrites disruption_status.
+    if (
+        replan_attempts == 0
+        and status.level != DisruptionLevel.CLEAR
+        and not state.get("original_disruption")
+    ):
+        update["original_disruption"] = disruption_status
+
+    return update

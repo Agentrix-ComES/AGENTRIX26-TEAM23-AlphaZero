@@ -20,7 +20,7 @@ NODE_NAME = "planner"
 
 
 def planner_node(state: AgentState) -> AgentState:
-    """
+    """ 
     LangGraph node function — receives state, returns updated state dict.
 
     On NLU failure: stores error in state and returns early (graph routes to responder).

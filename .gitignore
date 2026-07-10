@@ -22,6 +22,7 @@ env/
 .env.*.local
 
 # Vector store
+data/chroma_db/
 data/processed/
 
 # IDE

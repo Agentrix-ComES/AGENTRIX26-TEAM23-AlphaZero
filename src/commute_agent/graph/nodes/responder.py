@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 
 from commute_agent.core.logging import get_logger
+from commute_agent.domain.enums import DisruptionLevel
 from commute_agent.graph.state import AgentState
 from commute_agent.nlu.responder import generate_response
 
@@ -76,21 +77,48 @@ def responder_node(state: AgentState) -> AgentState:
         native += f"\n\n{uber_text}"
         english += f"\n\n{uber_text}"
     elif uber_last_mile:
-        last_stop = (state.get("candidate_route", {}).get("stops") or [state.get("destination", "")])[-1]
-        last_mile_text = _format_uber_last_mile(uber_last_mile, last_stop, state.get("destination", ""))
+        transit_leg = state.get("last_mile_transit_leg")
+        if transit_leg:
+            # The ride replaces/parallels this leg, so it starts where the
+            # leg BOARDS — not the route's overall final alighting stop
+            # (which is where this leg ENDS, a different place).
+            from_stop = transit_leg.get("board_stop", "")
+        else:
+            from_stop = (state.get("candidate_route", {}).get("stops") or [state.get("destination", "")])[-1]
+        last_mile_text = _format_last_mile_options(
+            transit_leg,
+            uber_last_mile,
+            from_stop,
+            state.get("destination", ""),
+            state.get("uber_last_mile_distance_m"),
+        )
         native += f"\n\n{last_mile_text}"
         english += f"\n\n{last_mile_text}"
 
     tts_audio = _build_tts_audio(english)
     logger.info("[%s] TTS audio %s", NODE_NAME, "generated" if tts_audio else "failed")
 
-    return {
+    result: AgentState = {
         **state,
         "trace": trace,
         "final_response_native": native,
         "final_response_en": english,
         "tts_audio": tts_audio,
     }
+
+    # Replanning succeeded: Monitor's latest check (of alternative_route) came
+    # back clear. Promote it to candidate_route so everything downstream (UI
+    # cards, the API response, a follow-up turn) reflects the route that was
+    # actually recommended instead of the stale, still-disrupted original.
+    disruption_status = state.get("disruption_status") or {}
+    if (
+        state.get("replan_attempts", 0) > 0
+        and disruption_status.get("level") == DisruptionLevel.CLEAR
+        and state.get("alternative_route")
+    ):
+        result["candidate_route"] = state["alternative_route"]
+
+    return result
 
 
 def _format_uber_suggestion(quotes: list[dict], origin: str, destination: str) -> str:
@@ -106,14 +134,52 @@ def _format_uber_suggestion(quotes: list[dict], origin: str, destination: str) -
     return "\n".join(lines)
 
 
-def _format_uber_last_mile(quotes: list[dict], from_stop: str, destination: str) -> str:
-    """Format last-mile Uber options."""
-    lines = [f"**Last-mile ride from {from_stop} to {destination}:**"]
+def _format_last_mile_options(
+    transit_leg: dict | None,
+    quotes: list[dict],
+    from_stop: str,
+    destination: str,
+    distance_m: int | None = None,
+) -> str:
+    """
+    Format the last-mile leg as either one option (ride only, when there's a
+    walking gap with no transit) or two options side by side (a local
+    bus/train Google Maps already found, plus a ride-hailing alternative for
+    the same segment) — letting the commuter choose rather than silently
+    locking in whichever bus Maps happened to pick.
+
+    Distance is shown PER OPTION rather than one combined number: the transit
+    leg's road-route distance and the ride's distance can legitimately differ
+    (a bus doesn't necessarily take the same path a taxi would), so showing
+    a single figure next to a price based on the other one would be misleading.
+    """
+    if transit_leg:
+        lines = [f"**Getting from {from_stop} to {destination} — two options:**"]
+        mode_label = "Train" if transit_leg.get("mode") == "train" else "Bus"
+        ref = f"No.{transit_leg['route_ref']} " if transit_leg.get("route_ref") else ""
+        line_name = transit_leg.get("line", "")
+        leg_km = (transit_leg.get("distance_m") or 0) / 1000
+        leg_note = f" (~{leg_km:.1f} km by road)" if leg_km else ""
+        lines.append(
+            f"1. **Local {mode_label} {ref}({line_name})**{leg_note} — "
+            f"board at {transit_leg.get('board_stop', from_stop)}, "
+            f"departs {transit_leg.get('departure', '—')}, "
+            f"arrives {transit_leg.get('alight_stop', destination)} at {transit_leg.get('arrival', '—')}"
+        )
+        ride_note = f" (~{distance_m / 1000:.1f} km)" if distance_m else ""
+        lines.append(f"2. **Ride-hailing{ride_note}:**")
+        for q in quotes:
+            if q.get("available"):
+                lines.append(f"   - {q['vehicle_type']}: LKR {q['price']} · ETA {q['eta_min']} min")
+        if len(lines) == 2:
+            lines.append("   - No rides available right now.")
+        return "\n".join(lines)
+
+    walk_note = f" ({distance_m / 1000:.1f} km walk)" if distance_m else ""
+    lines = [f"**Last-mile ride from {from_stop} to {destination}{walk_note}:**"]
     for q in quotes:
         if q.get("available"):
-            lines.append(
-                f"- {q['vehicle_type']}: LKR {q['price']} · ETA {q['eta_min']} min"
-            )
+            lines.append(f"- {q['vehicle_type']}: LKR {q['price']} · ETA {q['eta_min']} min")
     if len(lines) == 1:
         lines.append("- No rides available right now.")
     return "\n".join(lines)

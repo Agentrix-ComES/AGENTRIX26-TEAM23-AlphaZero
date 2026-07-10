@@ -1,14 +1,47 @@
 """Dummy ride backend — a deterministic stand-in for a real ride-hailing API.
+
+Distance (and hence price) is random-but-deterministic by default, seeded
+from the pickup/dropoff strings. For known real-world routes listed in
+data/ride_distances.json, the curated distance is used instead — this keeps
+demo-relevant journeys (e.g. a hospital last-mile hop) realistic instead of
+an arbitrary 1.5-24km random distance.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
 CURRENCY = "LKR"
+
+_CURATED_DISTANCES_PATH = Path(__file__).parent / "data" / "ride_distances.json"
+
+
+@lru_cache(maxsize=1)
+def _load_curated_distances() -> list[dict]:
+    try:
+        with open(_CURATED_DISTANCES_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
+def _match_curated_route(pickup: str, dropoff: str) -> Optional[dict]:
+    """Return the curated entry for (pickup, dropoff) if either name loosely
+    matches one of its aliases in each direction, else None."""
+    pickup_l = pickup.strip().lower()
+    dropoff_l = dropoff.strip().lower()
+    for entry in _load_curated_distances():
+        from_hit = any(a.lower() in pickup_l or pickup_l in a.lower() for a in entry["from_aliases"])
+        to_hit = any(a.lower() in dropoff_l or dropoff_l in a.lower() for a in entry["to_aliases"])
+        if from_hit and to_hit:
+            return entry
+    return None
 
 # vehicle_type -> pricing config
 VEHICLES: dict[str, dict] = {
@@ -45,6 +78,10 @@ class Quote:
     currency: str
     eta_min: int
     surge: float
+    trip_duration_min: Optional[int] = None
+    """Estimated ride duration for this trip, when known from curated route
+    data. None for routes without a curated match (eta_min, by contrast, is
+    always populated — it's "time until pickup", not trip length)."""
 
 
 def quote_to_dict(q: Quote) -> dict:
@@ -57,6 +94,7 @@ def quote_to_dict(q: Quote) -> dict:
         "price": q.price if q.available else None,
         "currency": q.currency,
         "eta_min": q.eta_min if q.available else None,
+        "trip_duration_min": q.trip_duration_min if q.available else None,
         "surge_multiplier": q.surge,
     }
 
@@ -76,6 +114,9 @@ class RideService:
         return random.Random(int(digest[:12], 16)), digest[:8]
 
     def _distance_km(self, pickup: str, dropoff: str) -> float:
+        curated = _match_curated_route(pickup, dropoff)
+        if curated:
+            return curated["distance_km"]
         rng, _ = self._seed(pickup, dropoff, "__distance__")
         return round(rng.uniform(1.5, 24.0), 1)
 
@@ -98,7 +139,10 @@ class RideService:
         else:
             types = list(VEHICLES)
 
-        distance = self._distance_km(pickup, dropoff)
+        curated = _match_curated_route(pickup, dropoff)
+        distance = curated["distance_km"] if curated else self._distance_km(pickup, dropoff)
+        trip_duration = curated.get("typical_duration_min") if curated else None
+
         quotes: list[Quote] = []
         for vt in types:
             cfg = VEHICLES[vt]
@@ -117,6 +161,7 @@ class RideService:
                 currency=CURRENCY,
                 eta_min=eta,
                 surge=surge,
+                trip_duration_min=trip_duration,
             )
             self._quotes[quote.quote_id] = quote
             quotes.append(quote)

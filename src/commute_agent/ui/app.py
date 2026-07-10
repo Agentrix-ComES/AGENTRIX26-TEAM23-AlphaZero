@@ -103,25 +103,33 @@ def _lang(intent: dict) -> str:
     return intent.get("language", "en")
 
 
-def _ask_clarification(intent: dict) -> str | None:
-    """Return a clarifying question for whichever required field is missing, or None."""
+def _ask_clarification(intent: dict) -> tuple[str, str] | None:
+    """Return (kind, question_text) for whichever required field is missing, or None.
+
+    kind is one of "both" | "origin" | "destination" | "time" | "arrival" —
+    the caller uses it to set `_awaiting` unambiguously, rather than inferring
+    which question was asked from a combination of boolean flags.
+    """
     lang = _lang(intent)
     origin = intent.get("origin")
     destination = intent.get("destination")
     requested_time = intent.get("requested_time")
+    # "Resolved" covers both cases: the user already gave a time up front, or
+    # we explicitly asked and got an answer (even a "skip"/"now").
+    time_resolved = requested_time is not None or intent.get("_time_asked")
 
     if not origin and not destination:
-        return _ASK_BOTH.get(lang, _ASK_BOTH["en"])
+        return "both", _ASK_BOTH.get(lang, _ASK_BOTH["en"])
     if not origin:
         tmpl = _ASK_ORIGIN.get(lang, _ASK_ORIGIN["en"])
-        return tmpl.format(destination=destination)
+        return "origin", tmpl.format(destination=destination)
     if not destination:
         tmpl = _ASK_DESTINATION.get(lang, _ASK_DESTINATION["en"])
-        return tmpl.format(origin=origin)
-    if requested_time is None and not intent.get("_time_asked"):
-        return _ASK_TIME.get(lang, _ASK_TIME["en"])
-    if intent.get("_time_asked") and not intent.get("_arrival_asked"):
-        return _ASK_ARRIVAL.get(lang, _ASK_ARRIVAL["en"])
+        return "destination", tmpl.format(origin=origin)
+    if not time_resolved:
+        return "time", _ASK_TIME.get(lang, _ASK_TIME["en"])
+    if not intent.get("_arrival_asked"):
+        return "arrival", _ASK_ARRIVAL.get(lang, _ASK_ARRIVAL["en"])
     return None
 
 
@@ -174,6 +182,27 @@ def _render_uber_card(quotes: list[dict], title: str) -> None:
                     st.metric(label=q.get("vehicle_type", "Ride"), value="Unavailable")
 
 
+def _render_transit_leg_card(leg: dict) -> None:
+    """Render a route's final local transit leg — the 'local bus/train' side
+    of a last-mile choice (paired with a ride-hailing card via _render_uber_card).
+
+    Shows this leg's OWN road-route distance, not the ride's — the two can
+    legitimately differ, since a bus doesn't necessarily take the same path
+    a taxi would.
+    """
+    icon = "🚆" if leg.get("mode") == "train" else "🚌"
+    mode_label = "Train" if leg.get("mode") == "train" else "Bus"
+    with st.container(border=True):
+        st.markdown(f"**{icon} Local {mode_label}**")
+        ref = f"No.{leg['route_ref']} " if leg.get("route_ref") else ""
+        st.caption(f"{ref}({leg.get('line', '')})")
+        st.caption(f"Board {leg.get('board_stop', '')} · Departs {leg.get('departure', '—')}")
+        st.caption(f"Alight {leg.get('alight_stop', '')} · Arrives {leg.get('arrival', '—')}")
+        leg_km = (leg.get("distance_m") or 0) / 1000
+        if leg_km:
+            st.caption(f"~{leg_km:.1f} km by road")
+
+
 def _render_plan_components(state: dict) -> None:
     """Render route cards, disruption banner, ranked routes, Uber cards, TTS, trace."""
     disruption = state.get("disruption_status", {})
@@ -212,10 +241,26 @@ def _render_plan_components(state: dict) -> None:
     if uber_options:
         _render_uber_card(uber_options, "No suitable transit found — Ride-hailing options:")
 
-    # Uber last-mile options
+    # Last-mile options: local transit leg + ride-hailing, side by side when
+    # both exist (a multi-leg route's final local hop); ride-only when it's a
+    # pure walking gap with no transit for that segment. Distance is shown
+    # per-card, not as one combined number — a bus's road-route distance and
+    # a ride's distance can legitimately differ.
     uber_last_mile = state.get("uber_last_mile")
-    if uber_last_mile:
-        _render_uber_card(uber_last_mile, "Last-mile ride to your destination:")
+    last_mile_transit_leg = state.get("last_mile_transit_leg")
+    gap_m = state.get("uber_last_mile_distance_m")
+
+    if last_mile_transit_leg and uber_last_mile:
+        st.markdown("**Last-mile options — choose one:**")
+        col_transit, col_ride = st.columns(2)
+        with col_transit:
+            _render_transit_leg_card(last_mile_transit_leg)
+        with col_ride:
+            ride_note = f" (~{gap_m / 1000:.1f} km)" if gap_m else ""
+            _render_uber_card(uber_last_mile, f"🚗 Ride-hailing{ride_note}")
+    elif uber_last_mile:
+        walk_note = f" ({gap_m / 1000:.1f} km walk)" if gap_m else ""
+        _render_uber_card(uber_last_mile, f"Last-mile ride to your destination{walk_note}:")
 
     if state.get("trace"):
         render_agent_trace(state["trace"])
@@ -251,24 +296,6 @@ with st.sidebar:
         st.session_state.current_intent = {}
         st.session_state.last_planned_intent = None
         st.rerun()
-
-    st.divider()
-    st.subheader("Demo Controls")
-    st.caption("Activate a disruption scenario to trigger the replanning flow.")
-
-    if st.button("Activate: Train Delay (45 min)", use_container_width=True):
-        st.session_state["demo_disruption"] = "D001"
-        st.toast("Disruption D001 activated — Train now delayed 45 min", icon="⚠️")
-
-    if st.button("Activate: Train Cancellation", use_container_width=True):
-        st.session_state["demo_disruption"] = "D002"
-        st.toast("Disruption D002 activated — Train cancelled", icon="🚨")
-
-    if st.button("Clear all disruptions", use_container_width=True):
-        st.session_state.pop("demo_disruption", None)
-        from commute_agent.tools.cache import invalidate_all
-        invalidate_all()
-        st.toast("All disruptions cleared", icon="✅")
 
     st.divider()
     st.caption("Example openers:")
@@ -312,9 +339,13 @@ if prompt := st.chat_input("Ask about your journey…"):
     with st.chat_message("assistant"):
         with st.spinner("Thinking…"):
             current = st.session_state.current_intent
+            awaiting = current.get("_awaiting")
 
-            # Handle time / arrival-deadline intake turns
-            if current.get("_time_asked") and not current.get("_arrival_asked"):
+            # Handle time / arrival-deadline intake turns. `_awaiting` is set
+            # explicitly by whichever question was actually just displayed
+            # (see the clarification block below), so there's no ambiguity
+            # about which field this reply is answering.
+            if awaiting == "arrival":
                 # User is answering the arrival-deadline question
                 lower = prompt.strip().lower()
                 if lower in ("no", "none", "skip", "n", "no deadline"):
@@ -326,11 +357,11 @@ if prompt := st.chat_input("Ask about your journey…"):
                         current["expected_arrival_time"] = updated.expected_arrival_time
                     except Exception:
                         current["expected_arrival_time"] = None
-                current["_arrival_asked"] = True
+                current["_awaiting"] = None
                 st.session_state.current_intent = current
                 # Fall through to planning if all fields are ready
                 new_intent = dict(current)
-            elif current.get("origin") and current.get("destination") and current.get("requested_time") is None and current.get("_time_asked"):
+            elif awaiting == "time":
                 # User answered the departure time question
                 lower = prompt.strip().lower()
                 if lower in ("now", "skip", "asap", "any"):
@@ -338,10 +369,14 @@ if prompt := st.chat_input("Ask about your journey…"):
                 else:
                     try:
                         updated = parse_update(prompt, current)
+                        current["origin"] = updated.origin
+                        current["destination"] = updated.destination
                         current["requested_time"] = updated.requested_time
+                        current["expected_arrival_time"] = updated.expected_arrival_time
+                        current["preferred_mode"] = updated.preferred_mode
                     except Exception:
                         current["requested_time"] = None
-                current["_time_asked"] = True
+                current["_awaiting"] = None
                 st.session_state.current_intent = current
                 new_intent = dict(current)
             else:
@@ -376,6 +411,7 @@ if prompt := st.chat_input("Ask about your journey…"):
                     "language": str(intent.language),
                     "_time_asked": current.get("_time_asked", False),
                     "_arrival_asked": current.get("_arrival_asked", False),
+                    "_awaiting": None,
                 }
 
                 # Handle "start over"
@@ -393,32 +429,19 @@ if prompt := st.chat_input("Ask about your journey…"):
         # Check what we still need via intake flow
         clarification = _ask_clarification(new_intent)
 
-        if clarification and not new_intent.get("_time_asked"):
-            # Asking for time — mark it so next turn handles the answer
-            if new_intent.get("origin") and new_intent.get("destination") and new_intent.get("requested_time") is None:
-                new_intent["_time_asked"] = True
-                st.session_state.current_intent = new_intent
-
         if clarification:
-            st.markdown(clarification)
-            _render_read_aloud_button(clarification, len(st.session_state.messages))
-            st.session_state.messages.append({"role": "assistant", "content": clarification})
-            st.stop()
-
-        # Mark arrival deadline asked if time is now known but arrival not yet asked
-        if (
-            new_intent.get("origin")
-            and new_intent.get("destination")
-            and not new_intent.get("_arrival_asked")
-            and new_intent.get("expected_arrival_time") is None
-            and new_intent.get("_time_asked")
-        ):
-            new_intent["_arrival_asked"] = True
+            kind, question_text = clarification
+            if kind == "time":
+                new_intent["_time_asked"] = True
+                new_intent["_awaiting"] = "time"
+            elif kind == "arrival":
+                new_intent["_arrival_asked"] = True
+                new_intent["_awaiting"] = "arrival"
             st.session_state.current_intent = new_intent
-            arrival_q = _ASK_ARRIVAL.get(new_intent.get("language", "en"), _ASK_ARRIVAL["en"])
-            st.markdown(arrival_q)
-            _render_read_aloud_button(arrival_q, len(st.session_state.messages))
-            st.session_state.messages.append({"role": "assistant", "content": arrival_q})
+
+            st.markdown(question_text)
+            _render_read_aloud_button(question_text, len(st.session_state.messages))
+            st.session_state.messages.append({"role": "assistant", "content": question_text})
             st.stop()
 
         # All required fields collected — check if plan needs to be (re-)run

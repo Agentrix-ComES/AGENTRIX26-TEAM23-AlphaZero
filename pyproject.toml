@@ -41,6 +41,7 @@ dev = [
 
 [project.scripts]
 ingest = "commute_agent.scripts.ingest_timetables:main"
+ingest-bus = "commute_agent.rag.ingest_bus_docs:main"
 run-agent = "commute_agent.graph.builder:main"
 
 [tool.hatch.build.targets.wheel]

@@ -96,13 +96,19 @@ def generate_response(state: dict) -> dict:
     Build bilingual response text based on current AgentState.
 
     Always returns both final_response_native and final_response_en.
-    Delegates to a distinct prompt template depending on disruption_status.
+    Delegates to a distinct prompt template depending on whether replanning
+    was ever attempted — NOT just the latest disruption_status level. If a
+    replan happened, disruption_status now reflects a check of the
+    *alternative* route (which may well be clear); that must still be reported
+    as "your original service was disrupted, here's the confirmed alternative"
+    rather than as a plain clear-route response.
     """
     language = state.get("language", "en")
-    disruption = state.get("disruption_status", {})
-    level = disruption.get("level", DisruptionLevel.CLEAR) if disruption else DisruptionLevel.CLEAR
+    disruption = state.get("disruption_status") or {}
+    level = disruption.get("level", DisruptionLevel.CLEAR)
+    replanned = state.get("replan_attempts", 0) > 0
 
-    if level == DisruptionLevel.CLEAR:
+    if not replanned and level == DisruptionLevel.CLEAR:
         return _generate_clear_response(state, language)
     elif state.get("alternative_route"):
         return _generate_disrupted_response(state, language)
@@ -161,7 +167,11 @@ def _generate_clear_response(state: dict, language: str) -> dict:
 def _generate_disrupted_response(state: dict, language: str) -> dict:
     """Generate response for a disrupted route that has a valid alternative."""
     settings = get_settings()
-    disruption = state.get("disruption_status", {}).get("disruption", {})
+    # Prefer the ORIGINAL disruption (captured before replanning) so the
+    # disruption reason/delay is still reported even if the alternative's
+    # own disruption_status has since come back clear.
+    original_status = state.get("original_disruption") or state.get("disruption_status") or {}
+    disruption = original_status.get("disruption") or {}
     original = state.get("candidate_route", {})
     alternative = state.get("alternative_route", {})
 
@@ -197,7 +207,8 @@ def _generate_disrupted_response(state: dict, language: str) -> dict:
 def _generate_no_alternative_response(state: dict, language: str) -> dict:
     """Generate response when no alternative route is available."""
     settings = get_settings()
-    disruption = state.get("disruption_status", {}).get("disruption", {})
+    original_status = state.get("original_disruption") or state.get("disruption_status") or {}
+    disruption = original_status.get("disruption") or {}
 
     prompt_template: str = settings.prompts_config["respond_no_alternative"]
     prompt = prompt_template.format(

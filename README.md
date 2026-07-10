@@ -11,10 +11,10 @@ An AI-powered commute assistant that helps Sri Lanka commuters find the best bus
 - **Multilingual** — understands and responds in Sinhala, Tamil, and English
 - **Live route discovery** — Google Maps Directions API (transit mode, bus + train alternatives)
 - **Real train schedules** — scrapes [trainschedule.lk](https://trainschedule.lk) on demand, with LLM-assisted station name mapping
-- **Bus timetable lookup** — next scheduled departure from a local Sri Lanka bus timetable dataset
+- **Bus timetable lookup** — next scheduled departure from a curated Sri Lanka bus timetable dataset, with a semantic-search (RAG) fallback over ~100 archived route timetables when the curated dataset has no match
 - **Multi-criteria route ranking** — scores routes by deadline compliance, departure time, mode preference, and number of transfers
 - **Disruption detection & auto-replanning** — detects delays and cancellations, retries up to 2 alternative routes
-- **Ride-hailing fallback** — bike / tuk-tuk / car quotes when no transit route fits
+- **Ride-hailing fallback** — bike / tuk-tuk / car quotes when no transit route fits, or for the last-mile leg when transit drops the commuter more than 1 km from their actual destination
 - **Text-to-speech** — per-message Read Aloud button (Google TTS) in the chat UI
 - **Conversational intake** — collects origin, destination, departure time, and arrival deadline over multiple turns
 
@@ -73,6 +73,36 @@ The graph is implemented with **LangGraph** `StateGraph`. All node I/O passes th
 | Streamlit UI | `src/commute_agent/ui/` |
 | FastAPI backend | `src/commute_agent/api/` |
 
+### RAG layer
+
+Two Chroma collections, both embedded locally via ChromaDB's bundled ONNX
+MiniLM-L6-v2 model — **no API key required**, no external embedding calls:
+
+- **`sri_lanka_railways_routes`** — semantic search over `data/routes.json`
+  (train schedules). Falls back to a keyword filter if the collection hasn't
+  been ingested yet.
+- **`sri_lanka_bus_timetables_docs`** — semantic search over the ~100
+  already-collected bus-timetable documents in `data/processed/bus/**/*.md`
+  (PDF-extracted; the narrative Sinhala text in these files has a font-encoding
+  corruption from the original extraction, so the embedding text is built from
+  the clean YAML frontmatter instead, and schedule samples are pulled from the
+  markdown tables positionally rather than by header name). `bus_rag_node`
+  queries this collection as a fallback whenever a bus route isn't found in
+  the curated `data/bus_timetables.json` — it only ever adds a matched route
+  name / archived sample schedule as supplementary info, never overwrites the
+  live Google Maps departure/arrival times.
+
+Ingest both with:
+
+```bash
+uv run ingest       # data/routes.json -> Chroma
+uv run ingest-bus   # data/processed/bus/**/*.md -> Chroma
+```
+
+Without ingestion, the agent still works — the graph's live Google Maps /
+trainschedule.lk / curated-JSON path never depended on Chroma; RAG is
+additive enrichment, not a hard dependency.
+
 ---
 
 ## Quick Start
@@ -82,7 +112,7 @@ The graph is implemented with **LangGraph** `StateGraph`. All node I/O passes th
 - Python 3.11+
 - [uv](https://docs.astral.sh/uv/) package manager — `pip install uv`
 - **Groq API key** (free at [console.groq.com](https://console.groq.com)) — required for NLU and response generation
-- Google API key (optional — enables Google Maps route discovery and embeddings)
+- Google API key (optional — enables Google Maps route discovery and TTS; **not** needed for RAG/embeddings, which run locally)
 
 ### 1. Clone and install
 
@@ -107,13 +137,14 @@ GOOGLE_API_KEY=your_google_api_key_here   # optional
 
 All other settings have working defaults.
 
-### 3. (Optional) Ingest route data into ChromaDB
+### 3. (Optional) Ingest data into ChromaDB
 
 ```bash
-uv run ingest
+uv run ingest       # data/routes.json -> Chroma
+uv run ingest-bus   # data/processed/bus/**/*.md -> Chroma
 ```
 
-Reads `data/routes.json`, embeds each route with `text-embedding-004`, and persists the vector store to `data/chroma_db/`. Requires a `GOOGLE_API_KEY`. Without this step the agent falls back to keyword-based route lookup.
+Embeds locally (no API key needed) and persists the vector store to `data/chroma_db/`. Without this step the agent still works fully — route retrieval falls back to a keyword filter, and the bus RAG fallback simply has nothing extra to offer beyond the curated `data/bus_timetables.json`.
 
 ### 4. Run the agent
 
@@ -123,7 +154,7 @@ Reads `data/routes.json`, embeds each route with `text-embedding-004`, and persi
 uv run streamlit run src/commute_agent/ui/app.py
 ```
 
-Opens at `http://localhost:8501`. Use the sidebar to activate demo disruptions and try example queries.
+Opens at `http://localhost:8501`. Try one of the example queries below, or trigger a disruption first (see [Demo: Disruption Activation](#demo-disruption-activation)) to see the replanning flow.
 
 **FastAPI backend**
 
@@ -160,13 +191,15 @@ pytest tests/ -v
 
 ## Demo: Disruption Activation
 
-Disruptions in `data/disruptions.json` are `active: false` at startup. Activate them for demos:
+Disruptions in `data/disruptions.json` are `active: false` at startup (except D001, which
+ships active). Activate them for demos:
 
-1. **Streamlit sidebar** — click "Activate: Train Delay (45 min)" or "Activate: Train Cancellation"
-2. **API** — `POST /api/v1/disruptions/{id}/activate`
-3. **Manually** — set `"active": true` in `data/disruptions.json`
+1. **API** — `POST /api/v1/disruptions/{id}/activate` (flips `active: true` for that
+   disruption and invalidates the cache)
+2. **Manually** — set `"active": true` in `data/disruptions.json`
 
-Click "Clear all disruptions" in the sidebar to reset (also invalidates the cache).
+Call `POST /api/v1/disruptions/clear` to reset all disruptions to inactive (also
+invalidates the cache).
 
 Pre-loaded scenarios:
 
@@ -182,9 +215,9 @@ Pre-loaded scenarios:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `GROQ_API_KEY` | **Yes** | — | Groq API key for NLU and response generation |
-| `GOOGLE_API_KEY` | No | — | Google Cloud key (Maps, Gemini embeddings, TTS) |
+| `GOOGLE_API_KEY` | No | — | Google Cloud key (Maps route discovery) |
 | `GOOGLE_MAPS_API_KEY` | No | — | Dedicated Maps key (overrides `GOOGLE_API_KEY` for Maps) |
-| `CHROMA_PERSIST_DIR` | No | `./data/chroma_db` | ChromaDB vector store location |
+| `CHROMA_PERSIST_DIR` | No | `./data/chroma_db` | ChromaDB vector store location (local embeddings, no key needed) |
 | `CACHE_TTL_SECONDS` | No | `300` | Route cache TTL in seconds |
 | `MAX_REPLAN_ATTEMPTS` | No | `2` | Hard cap on disruption replanning loops |
 | `LOG_LEVEL` | No | `INFO` | Logging verbosity |
@@ -198,7 +231,8 @@ Pre-loaded scenarios:
 |------|-------------|
 | `data/routes.json` | Train schedule reference data (used for ChromaDB ingestion) |
 | `data/disruptions.json` | Simulated live disruption feed — set `active: true` to trigger |
-| `data/bus_timetables.json` | Sri Lanka bus timetables with departure schedules (20 routes) |
+| `data/bus_timetables.json` | Curated Sri Lanka bus timetables with departure schedules (20 routes) |
+| `data/processed/bus/**/*.md` | Archived bus timetables (~100 routes, PDF-extracted) — ingested into Chroma via `uv run ingest-bus` as a RAG fallback for routes not in the curated dataset above |
 | `data/stations.json` | 390 official Sri Lanka Railways station names from trainschedule.lk |
 
 ---

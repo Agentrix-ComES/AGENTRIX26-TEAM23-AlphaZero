@@ -6,7 +6,15 @@ in data/bus_timetables.json and annotates the route with the next scheduled
 departure after requested_time.
 
 Bus matching uses the route number extracted from the Google Maps description.
-Falls back gracefully when no match is found.
+When the curated JSON has no match, falls back to semantic search over the
+much larger (but lower-confidence) archived bus-timetable corpus ingested
+into Chroma from data/processed/bus/**/*.md (see rag/ingest_bus_docs.py).
+That fallback only ever adds metadata (route name / archived sample
+schedule) — it never overwrites the Google-Maps-derived departure/arrival
+times used for ranking and response generation, since the archived data is
+best-effort (PDF-extracted, of unknown freshness).
+
+Falls back gracefully when no match is found at all.
 """
 
 from __future__ import annotations
@@ -20,6 +28,7 @@ from typing import Optional
 from commute_agent.core.logging import get_logger
 from commute_agent.domain.enums import TransitMode
 from commute_agent.graph.state import AgentState
+from commute_agent.rag.retrieval import retrieve_bus_timetable
 
 logger = get_logger(__name__)
 
@@ -56,17 +65,24 @@ def _canonical_route_number(route_num: str) -> str:
 
 
 def _find_timetable(route_num: str, timetables: list[dict]) -> Optional[dict]:
-    """Find the best matching timetable entry for a given route number."""
+    """Find the matching timetable entry for a given route number.
+
+    Tries an exact match on the literal route number first — this correctly
+    distinguishes real, distinct routes like "01" (Normal) from "001" (A/C
+    Luxury), which a zero-stripped comparison would otherwise conflate.
+    Falls back to a zero-stripped comparison only when it resolves to exactly
+    one candidate; an ambiguous or loose (e.g. plain prefix) match returns
+    None rather than silently attaching the wrong schedule — the caller
+    already degrades gracefully by keeping the Google Maps times untouched.
+    """
+    for entry in timetables:
+        if entry["route_number"] == route_num:
+            return entry
+
     canon = _canonical_route_number(route_num)
-    # Exact match first (strip leading zeros)
-    for entry in timetables:
-        entry_num = entry["route_number"].lstrip("0") or "0"
-        if entry_num == canon:
-            return entry
-    # Prefix match (e.g. "EX1" matches "EX1" entries)
-    for entry in timetables:
-        if entry["route_number"].startswith(canon):
-            return entry
+    candidates = [e for e in timetables if _canonical_route_number(e["route_number"]) == canon]
+    if len(candidates) == 1:
+        return candidates[0]
     return None
 
 
@@ -92,6 +108,27 @@ def _next_departure(departures: list[str], requested_time: Optional[str]) -> Opt
 
     # All departures are before requested_time — wrap to tomorrow
     return departures[0] + " (next day)"
+
+
+def _rag_fallback_lookup(route: dict) -> Optional[dict]:
+    """
+    Semantic-search the archived bus-timetable corpus when the curated JSON
+    has no match for this route.
+
+    Returns None (never raises) on no confident match, or if the corpus
+    hasn't been ingested yet (`uv run ingest-bus`) — this is a best-effort
+    enrichment on top of the Google Maps data, never a hard requirement.
+    """
+    stops = route.get("stops") or []
+    if len(stops) < 2:
+        return None
+    query = f"bus from {stops[0]} to {stops[-1]}"
+    try:
+        matches = retrieve_bus_timetable(query, top_k=1)
+    except Exception as exc:
+        logger.debug("[%s] RAG fallback lookup failed: %s", NODE_NAME, exc)
+        return None
+    return matches[0] if matches else None
 
 
 def _compute_arrival(departure: str, journey_minutes: int) -> str:
@@ -140,8 +177,29 @@ def bus_rag_node(state: AgentState) -> AgentState:
 
         entry = _find_timetable(route_num, timetables)
         if not entry:
-            logger.debug("[%s] No timetable match for route number %r", NODE_NAME, route_num)
-            enriched.append(route)
+            logger.debug(
+                "[%s] No curated timetable match for route number %r — trying RAG fallback",
+                NODE_NAME, route_num,
+            )
+            rag_match = _rag_fallback_lookup(route)
+            if rag_match:
+                updated = dict(route)
+                updated["_timetable_route_name"] = rag_match.get("route_name", "")
+                updated["_rag_match"] = {
+                    "route_name": rag_match.get("route_name", ""),
+                    "category": rag_match.get("category", ""),
+                    "subcategory": rag_match.get("subcategory", ""),
+                    "similarity": rag_match.get("similarity"),
+                    "sample_schedule": rag_match.get("sample_schedule", []),
+                }
+                logger.info(
+                    "[%s] RAG fallback matched %r (similarity=%.2f) for route %r",
+                    NODE_NAME, rag_match.get("route_name"), rag_match.get("similarity") or 0.0, route_num,
+                )
+                enriched.append(updated)
+            else:
+                logger.debug("[%s] No RAG match either for route number %r", NODE_NAME, route_num)
+                enriched.append(route)
             continue
 
         next_dep = _next_departure(entry["departures"], requested_time)
